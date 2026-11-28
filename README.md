@@ -1,5 +1,8 @@
 # 小游戏基础工程（P0 微信 / P1 抖音）
 
+[![verify](https://github.com/CwcIs/mini-game-foundation/actions/workflows/ci.yml/badge.svg)](https://github.com/CwcIs/mini-game-foundation/actions/workflows/ci.yml)
+[![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
+
 一个仓库出两端，**唯一开发规范是 [SPEC.md](SPEC.md)**。当前阶段先跑通微信小游戏，抖音侧只保留构建目标与适配层，不阻塞主线。
 
 - 语言：CommonJS + ES2018（不转译、不打包也能在微信开发者工具里跑）
@@ -17,7 +20,8 @@
 ## 0. 拿到仓库先跑一遍
 
 ```bash
-git clone <你的仓库地址> && cd <仓库目录>
+git clone https://github.com/CwcIs/mini-game-foundation.git
+cd mini-game-foundation
 node tools/build.mjs    # 生成 game.json / project.config.json
 npm run verify          # 规范自检 + 冒烟 + 微信适配层契约，全绿再动手
 ```
@@ -127,8 +131,11 @@ git push -u origin main
 也可以用一键脚本（会校验地址格式、拒绝带 token 的地址、拦截脏工作区）：
 
 ```powershell
-# 建完仓库后，把地址换成你自己的
-powershell -ExecutionPolicy Bypass -File tools/publish.ps1 -RepoUrl https://github.com/<用户名>/mini-game-foundation.git
+# 本仓库已推到 GitHub，日常提交后直接：
+git push
+
+# 换机器/换仓库地址时：
+powershell -ExecutionPolicy Bypass -File tools/publish.ps1 -RepoUrl https://github.com/CwcIs/mini-game-foundation.git
 ```
 
 脚本只做三件事：`git remote add origin` → 确认分支与提交数 → `git push -u origin main`，失败时按「没登录 / 仓库不存在 / SSH 未配」给排查提示。加 `-DryRun` 可先看它打算执行什么。

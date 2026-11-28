@@ -13,6 +13,14 @@
     "game"
   ],
   "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/CwcIs/mini-game-foundation.git"
+  },
+  "homepage": "https://github.com/CwcIs/mini-game-foundation#readme",
+  "bugs": {
+    "url": "https://github.com/CwcIs/mini-game-foundation/issues"
+  },
   "engines": {
     "node": ">=18"
   },
