@@ -124,6 +124,15 @@ git push -u origin main
 
 仓库里**不含** AppID、密钥、图片素材版权内容；`dist/`、`node_modules/`、`project.private.config.json`、`.env*` 已被忽略。AppID 建议用环境变量注入，不要写进提交。
 
+也可以用一键脚本（会校验地址格式、拒绝带 token 的地址、拦截脏工作区）：
+
+```powershell
+# 建完仓库后，把地址换成你自己的
+powershell -ExecutionPolicy Bypass -File tools/publish.ps1 -RepoUrl https://github.com/<用户名>/mini-game-foundation.git
+```
+
+脚本只做三件事：`git remote add origin` → 确认分支与提交数 → `git push -u origin main`，失败时按「没登录 / 仓库不存在 / SSH 未配」给排查提示。加 `-DryRun` 可先看它打算执行什么。
+
 ## 10. 许可证
 
 [Apache-2.0](LICENSE)，附 [NOTICE](NOTICE)。使用或分发时请保留版权与许可声明；修改过的文件需标注改动（Apache-2.0 第 4 条）。
