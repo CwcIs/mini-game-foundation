@@ -1,0 +1,20 @@
+# 构建产物与依赖
+dist/
+node_modules/
+
+# 本地私有配置（微信开发者工具会生成，含本机设置）
+project.private.config.json
+
+# 临时目录与快照中间产物
+.tmp/
+
+# 环境变量（AppID 等用环境变量注入，不要提交）
+.env
+.env.*
+!.env.example
+
+# 日志与系统垃圾
+*.log
+.DS_Store
+Thumbs.db
+desktop.ini

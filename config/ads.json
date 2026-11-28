@@ -1,0 +1,5 @@
+{
+  "_comment": "广告位 ID 唯一来源（SPEC-R10.1）。留空表示该端未开通，服务层会返回 unconfigured 并走降级。",
+  "wx": { "rewarded": "", "banner": "", "interstitial": "" },
+  "tt": { "rewarded": "", "banner": "", "interstitial": "" }
+}

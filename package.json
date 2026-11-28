@@ -1,0 +1,29 @@
+{
+  "name": "mini-game-foundation",
+  "version": "0.1.0",
+  "private": true,
+  "description": "小游戏基础工程（P0 微信 / P1 抖音），以 SPEC.md 为唯一开发规范",
+  "keywords": [
+    "minigame",
+    "wechat",
+    "weixin",
+    "douyin",
+    "canvas",
+    "scaffold",
+    "game"
+  ],
+  "license": "Apache-2.0",
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "check": "node tools/check.mjs",
+    "test": "node test/smoke.mjs && node test/platform-wx.mjs",
+    "build": "node tools/build.mjs",
+    "build:tt": "node tools/build.mjs --tt",
+    "preview": "node tools/build.mjs --h5 && node tools/dev-server.mjs",
+    "verify": "node tools/check.mjs && node test/smoke.mjs && node test/platform-wx.mjs"
+  },
+  "dependencies": {},
+  "devDependencies": {}
+}

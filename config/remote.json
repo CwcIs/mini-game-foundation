@@ -1,0 +1,7 @@
+{
+  "_comment": "后端接入点。baseUrl 留空 = 无后端，账号服务自动降级为游客态（SPEC-R9.4）。",
+  "baseUrl": "",
+  "timeout": 8000,
+  "retries": 2,
+  "maxConcurrent": 4
+}

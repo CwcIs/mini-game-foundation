@@ -1,0 +1,43 @@
+name: verify
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  verify:
+    name: ${{ matrix.os }} / node ${{ matrix.node }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        node: [20]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+
+      - name: 规范自检（SPEC.md）
+        run: node tools/check.mjs
+
+      - name: 冒烟测试
+        run: node test/smoke.mjs
+
+      - name: 微信适配层契约测试
+        run: node test/platform-wx.mjs
+
+      - name: 构建三端产物
+        run: node tools/build.mjs --tt --h5
+
+      - name: 校验产物存在
+        shell: bash
+        run: |
+          test -f dist/tt/game.js
+          test -f dist/tt/game.json
+          test -f dist/h5/bundle.js
+          test -f dist/h5/index.html

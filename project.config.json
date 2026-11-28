@@ -1,0 +1,12 @@
+{
+  "appid": "",
+  "compileType": "game",
+  "projectname": "mini-game",
+  "description": "小游戏基础工程（微信）",
+  "setting": {
+    "urlCheck": true,
+    "es6": true,
+    "postcss": false,
+    "minified": true
+  }
+}
