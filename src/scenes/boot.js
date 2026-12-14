@@ -15,7 +15,7 @@ module.exports = {
   enter: function (g) {
     frames = 0;
     g.logger.info('boot 场景进入', g.platform.name);
-    g.save.load();
+    g.audio.setMuted(g.save.load().muted);
     g.share.enableMenu();
     /* 账号初始化不阻塞进入玩法 SPEC-R9.4 */
     g.account.ensure().then(function (snapshot) {
@@ -25,18 +25,18 @@ module.exports = {
 
   update: function (dt, g) {
     frames += 1;
-    if (frames >= 1) g.app.setScene('placeholder');
+    if (frames >= 1) g.app.setScene('home');
   },
 
   render: function (g) {
     var ctx = g.app.ctx2d;
     var vp = g.viewport;
-    draw.text(ctx, '初始化中…', vp.design.width / 2, vp.design.height / 2, {
+    draw.text(ctx, '起飞吧！机长', vp.design.width / 2, vp.design.height / 2, {
       size: 34,
       color: draw.THEME.sub,
       align: 'center'
     });
-    draw.text(ctx, 'platform: ' + g.platform.name, vp.design.width / 2, vp.design.height / 2 + 60, {
+    draw.text(ctx, '正在准备起飞…', vp.design.width / 2, vp.design.height / 2 + 60, {
       size: 24,
       color: draw.THEME.sub,
       align: 'center'

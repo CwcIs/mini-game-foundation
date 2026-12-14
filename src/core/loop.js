@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * 全局唯一主循环：固定步长 + 累加器 + 追赶上限。SPEC-R6.1 R6.2 R6.4
+ * 全局唯一主循环：固定步长 + 累加器 + 追赶上限，补帧只绘制最终状态。SPEC-R6.1 R6.2 R6.4
  * 场景不得自行 requestAnimationFrame。
  */
 
@@ -13,9 +13,10 @@ function Loop(platform, logger, options) {
   this.maxCatchUp = opts.maxCatchUp || 5;
   this.dtClamp = opts.dtClamp || 250;
   this.acc = 0;
-  this.last = 0;
+  this.last = null;
   this.running = false;
   this.onStep = null;
+  this.onRender = null;
   this._rafId = null;
   this.stepCount = 0;
   this.fps = 0;
@@ -23,16 +24,17 @@ function Loop(platform, logger, options) {
   this._fpsFrames = 0;
 }
 
-Loop.prototype.start = function (onStep) {
+Loop.prototype.start = function (onStep, onRender) {
   if (this.running) return this;
   this.onStep = onStep;
+  this.onRender = onRender;
   this.running = true;
   this.resync();
   var self = this;
   var pump = function () {
     if (!self.running) return;
     self.tick(self.platform.now());
-    self._rafId = self.platform.raf(pump);
+    if (self.running) self._rafId = self.platform.raf(pump);
   };
   this._rafId = this.platform.raf(pump);
   return this;
@@ -62,7 +64,7 @@ Loop.prototype.resync = function () {
  */
 Loop.prototype.tick = function (nowMs) {
   var now = typeof nowMs === 'number' ? nowMs : this.platform.now();
-  if (!this.last) this.last = now;
+  if (this.last === null) this.last = now;
   var delta = now - this.last;
   this.last = now;
   if (delta < 0) delta = 0;
@@ -80,6 +82,8 @@ Loop.prototype.tick = function (nowMs) {
     this.acc = 0;
     if (this.logger) this.logger.warn('循环追赶达到上限，丢弃累积时间（SPEC-R6.2）');
   }
+  /* 显示刷新快于逻辑更新时不重画相同的帧。SPEC-R13.4 */
+  if (steps > 0 && this.onRender) this.onRender();
 
   this._fpsFrames += 1;
   if (!this._fpsAt) this._fpsAt = now;

@@ -2,13 +2,10 @@
 
 /**
  * 配置装配：config/ 是唯一配置源，代码里不出现任何魔法值。SPEC-R2.4 R10.1 R11.1
+ * 小游戏运行时不能直接加载 JSON，数据由 tools/build.mjs 渲染成 src/config-data.js。
  */
 
-var baseGame = require('../config/game.base.json');
-var platformTable = require('../config/platform.json');
-var adsTable = require('../config/ads.json');
-var shareTable = require('../config/share.json');
-var remote = require('../config/remote.json');
+var DATA = require('./config-data');
 
 function mergeShallow(target, patch) {
   var out = {};
@@ -23,15 +20,15 @@ function mergeShallow(target, patch) {
 }
 
 function load(platformName) {
-  var per = platformTable[platformName] || {};
-  var share = shareTable[platformName] || shareTable.wx || {};
+  var per = DATA.platform[platformName] || {};
+  var share = DATA.share[platformName] || DATA.share.wx || {};
   return {
     platform: platformName,
-    game: mergeShallow(baseGame, per.game || {}),
+    game: mergeShallow(DATA.gameBase, per.game || {}),
     project: per.projectConfig || {},
-    ads: adsTable[platformName] || {},
+    ads: DATA.ads[platformName] || {},
     share: share,
-    remote: remote
+    remote: DATA.remote
   };
 }
 

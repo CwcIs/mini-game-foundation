@@ -5,7 +5,8 @@
  * 业务代码只依赖这里产出的 g，不直接碰平台全局。
  */
 
-var createPlatform = require('./platform').createPlatform;
+/* 小游戏模块系统不支持目录 index 解析，必须写全路径 SPEC-R2.5 */
+var createPlatform = require('./platform/index.js').createPlatform;
 var Logger = require('./core/logger');
 var Storage = require('./core/storage');
 var Viewport = require('./core/viewport');
@@ -60,6 +61,10 @@ function boot(options) {
 
   app.setContext(g);
   app.register('boot', require('./scenes/boot'));
+  app.register('home', require('./scenes/home'));
+  app.register('placement', require('./scenes/placement'));
+  app.register('battle', require('./scenes/battle'));
+  /* 占位场景保留为平台自检用例，不进入正常流程 */
   app.register('placeholder', require('./scenes/placeholder'));
 
   /* 预留：接入自有错误上报接口后在此绑定 SPEC-R9.6 */

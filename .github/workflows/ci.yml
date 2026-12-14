@@ -31,12 +31,18 @@ jobs:
       - name: 微信适配层契约测试
         run: node test/platform-wx.mjs
 
+      - name: 布阵、交互、音效和渲染回归测试
+        run: node --test test/input.mjs test/audio.mjs test/game-ui.mjs test/placement.mjs test/loop.mjs
+
       - name: 构建三端产物
-        run: node tools/build.mjs --tt --h5
+        run: node tools/build.mjs --wx --tt --h5
 
       - name: 校验产物存在
         shell: bash
         run: |
+          test -f dist/wx/game.js
+          test -f dist/wx/assets/pilot.png
+          test -f dist/wx/src/config-data.js
           test -f dist/tt/game.js
           test -f dist/tt/game.json
           test -f dist/h5/bundle.js

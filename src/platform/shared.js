@@ -271,8 +271,12 @@ function createAdapter(spec) {
       destroy: function () { tryCall(function () { raw.destroy(); }, 'audio.destroy'); },
       setLoop: function (loop) { tryCall(function () { raw.loop = !!loop; }, 'audio.loop'); },
       setVolume: function (volume) { tryCall(function () { raw.volume = volume; }, 'audio.volume'); },
-      onEnded: function (cb) { tryCall(function () { raw.onEnded(cb); }, 'audio.onEnded'); },
-      onError: function (cb) { tryCall(function () { raw.onError(cb); }, 'audio.onError'); },
+      onEnded: function (cb) {
+        if (typeof raw.onEnded === 'function') tryCall(function () { raw.onEnded(cb); }, 'audio.onEnded');
+      },
+      onError: function (cb) {
+        if (typeof raw.onError === 'function') tryCall(function () { raw.onError(cb); }, 'audio.onError');
+      },
       seek: function (time) { tryCall(function () { raw.seek(time); }, 'audio.seek'); }
     };
   }

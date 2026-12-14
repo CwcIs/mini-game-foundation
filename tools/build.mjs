@@ -3,6 +3,7 @@
  * 构建脚本（零依赖）。
  *
  *   node tools/build.mjs           # 生成微信工程根配置（game.json / project.config.json）
+ *   node tools/build.mjs --wx      # 额外产出 dist/wx（微信小游戏独立导入目录）
  *   node tools/build.mjs --tt      # 额外产出 dist/tt（抖音小游戏）
  *   node tools/build.mjs --h5      # 额外产出 dist/h5（浏览器预览，含 CommonJS 打包）
  *
@@ -13,10 +14,15 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { renderConfigData } from './config-data.mjs';
+
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const ARGS = process.argv.slice(2);
 const LIMITS = { main: 4 * 1024 * 1024, total: 20 * 1024 * 1024 };
 const PACKAGE_ENTRIES = ['game.js', 'game.json', 'src', 'config', 'assets'];
+
+/* 小游戏运行时不能 require('*.json')，构建期把 config 渲染成 src/config-data.js */
+fs.writeFileSync(path.join(ROOT, 'src', 'config-data.js'), renderConfigData(ROOT));
 
 function has(flag) {
   return ARGS.includes(flag);
@@ -143,8 +149,8 @@ const H5_HTML = [
   '<head>',
   '<meta charset="utf-8">',
   '<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">',
-  '<title>小游戏本地预览</title>',
-  '<style>html,body{margin:0;height:100%;background:#0b1220;overflow:hidden}canvas{display:block}</style>',
+  '<title>起飞吧！机长</title>',
+  '<style>html,body{margin:0;height:100%;background:#aeeaff;overflow:hidden}canvas{display:block;user-select:none;-webkit-touch-callout:none}</style>',
   '</head>',
   '<body>',
   '<script src="./bundle.js"></script>',
@@ -175,6 +181,18 @@ writeJson(path.join(ROOT, 'game.json'), gameJsonFor(wxConfig, base));
 writeJson(wxProjectPath, projectConfigFor(wxConfig, 'wx', previousWxAppid));
 report.push(['wx', '根目录已生成 game.json + project.config.json', packageSize(ROOT)]);
 
+/* 独立导入目录只拷贝运行文件。避免把文档、测试、其他平台产物及本地预览文件带入微信包。 */
+if (has('--wx')) {
+  const outDir = path.join(ROOT, 'dist', 'wx');
+  fs.mkdirSync(outDir, { recursive: true });
+  for (const entry of ['game.js', 'game.json', 'src', 'assets', 'project.config.json']) {
+    const target = path.join(outDir, entry);
+    if (entry === 'src' || entry === 'assets') rmrf(target);
+    copyRecursive(path.join(ROOT, entry), target);
+  }
+  report.push(['wx', '已产出 dist/wx', packageSize(outDir)]);
+}
+
 /* 2) 抖音工程：dist/tt 独立代码包 */
 if (has('--tt')) {
   const ttConfig = platformTable.tt || {};
@@ -196,6 +214,7 @@ if (has('--h5')) {
   rmrf(outDir);
   fs.mkdirSync(outDir, { recursive: true });
   const bundled = bundleH5('game.js');
+  copyRecursive(path.join(ROOT, 'assets'), path.join(outDir, 'assets'));
   fs.writeFileSync(path.join(outDir, 'bundle.js'), bundled.code + '\n');
   fs.writeFileSync(path.join(outDir, 'index.html'), H5_HTML);
   report.push(['h5', `已产出 dist/h5（${bundled.moduleCount} 个模块）`, dirSize(outDir)]);
@@ -208,9 +227,6 @@ for (const [name, note, bytes] of report) {
   if (name !== 'h5' && overMain) failed = true;
   console.log(`[build] ${name.padEnd(3)} ${note}  包体=${kb(bytes)}${name === 'h5' ? '' : `  主包上限=${kb(LIMITS.main)}`}${name !== 'h5' && overMain ? '  ❌ 超出主包上限' : ''}`);
 }
-
-const distWx = path.join(ROOT, 'dist', 'wx');
-if (fs.existsSync(distWx)) console.log(`[build] dist/wx 存在（旧产物，可删除）`);
 
 if (failed) {
   console.error('[build] 包体超出 SPEC-R1.4 预算，请拆分分包或压缩资源。');

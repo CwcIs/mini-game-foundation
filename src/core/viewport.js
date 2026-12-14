@@ -41,6 +41,14 @@ Viewport.prototype.update = function () {
     left: (raw.left || 0) / this.scale,
     right: (raw.right || 0) / this.scale
   };
+  /* 用设计坐标延展背景。黑边已经吸收的安全区不再从内容区扣除。SPEC-R5.1 R5.3 */
+  var dx = this.offsetX / this.scale;
+  var dy = this.offsetY / this.scale;
+  this.bounds = { x: -dx, y: -dy, w: this.design.width + 2 * dx, h: this.design.height + 2 * dy };
+  var capsule = info.menu && (info.menu.bottom || (info.menu.top + info.menu.height));
+  var top = Math.max(this.insets.top, (capsule || info.statusBarHeight || 0) / this.scale);
+  this.safeTop = Math.max(0, (top || 88) - dy);
+  this.safeBottom = Math.max(0, (this.insets.bottom || 48) - dy);
   return this;
 };
 

@@ -18,3 +18,7 @@ project.private.config.json
 .DS_Store
 Thumbs.db
 desktop.ini
+
+# Python 缓存（tools/ui 设计稿渲染）
+__pycache__/
+*.pyc

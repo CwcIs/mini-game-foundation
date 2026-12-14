@@ -255,6 +255,29 @@ await test('可选 API 抛错时不崩溃（SPEC-R4.2）', () => {
   wxMock.vibrateShort = original;
 });
 
+await test('用 wx 打桩能启动到首页、进对局并完成一次开火', () => {
+  const P = platformModule.create();
+  const main = require('../src/main.js');
+  const game = main.boot({ platform: P, autoStart: false, logLevel: 'error' });
+  game.app.frame(16.7);
+  assert.equal(game.app.currentName, 'home');
+
+  game.app.setScene('battle');
+  game.app.frame(16.7);
+  const dbg = game.app.current.debug(game.g);
+  const nose = dbg.state.match.enemy.planes[0].nose;
+  const box = dbg.layout.board;
+  const point = game.g.viewport.toScreen(
+    box.x + (nose % 10) * box.cell + box.cell / 2,
+    box.y + Math.floor(nose / 10) * box.cell + box.cell / 2
+  );
+  const touch = { identifier: 0, clientX: point.x, clientY: point.y };
+  state.touches.start({ changedTouches: [touch], touches: [touch] });
+  state.touches.end({ changedTouches: [touch], touches: [] });
+  game.app.frame(16.7);
+  assert.equal(game.app.current.debug(game.g).state.match.enemy.destroyed, 1);
+});
+
 console.log('='.repeat(60));
 console.log(`${passed} 通过，${failed} 失败`);
 

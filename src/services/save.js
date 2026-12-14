@@ -5,7 +5,7 @@
  * 本地存档只用于体验连续性，任何奖励判定必须服务端校验。
  */
 
-var SCHEMA_VERSION = 1;
+var SCHEMA_VERSION = 2;
 var STORE_NAME = 'save';
 
 var DEFAULTS = {
@@ -14,11 +14,29 @@ var DEFAULTS = {
   totalScore: 0,
   rewardCount: 0,
   tutorialDone: false,
-  createdAt: 0
+  muted: false,
+  vibration: true,
+  createdAt: 0,
+  games: 0,
+  wins: 0,
+  bestTimeMs: 0,
+  bestClicks: 0,
+  bestAccuracy: 0
 };
 
 /* 版本 n 的函数：把 version n 的数据迁到 n+1 */
-var MIGRATIONS = {};
+var MIGRATIONS = {
+  /* v1 → v2：占位玩法 → 飞机棋，补对局统计字段 SPEC-R8.3 */
+  1: function (old) {
+    var data = old || {};
+    if (typeof data.games !== 'number') data.games = data.playCount || 0;
+    if (typeof data.wins !== 'number') data.wins = 0;
+    if (typeof data.bestTimeMs !== 'number') data.bestTimeMs = 0;
+    if (typeof data.bestClicks !== 'number') data.bestClicks = 0;
+    if (typeof data.bestAccuracy !== 'number') data.bestAccuracy = 0;
+    return data;
+  }
+};
 
 function Save(deps) {
   var opts = deps || {};

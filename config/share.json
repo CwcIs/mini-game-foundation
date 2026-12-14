@@ -1,17 +1,17 @@
 {
   "_comment": "分享文案与素材唯一来源（SPEC-R11.1）。两端分享口径分开配置。",
   "wx": {
-    "title": "一起玩这个小游戏",
+    "title": "起飞吧！机长",
     "imageUrl": "assets/share/wx-share.png",
     "query": "from=share"
   },
   "tt": {
-    "title": "一起玩这个小游戏",
+    "title": "起飞吧！机长",
     "imageUrl": "assets/share/tt-share.png",
     "query": "from=share"
   },
   "h5": {
-    "title": "一起玩这个小游戏",
+    "title": "起飞吧！机长",
     "imageUrl": "",
     "query": "from=share"
   }
