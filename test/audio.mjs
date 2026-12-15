@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import { test } from 'node:test';
 import Audio from '../src/services/audio.js';
 
-const cues = ['tap', 'miss', 'hit', 'destroy', 'win'];
+const cues = ['tap', 'miss', 'hit', 'destroy', 'win', 'scan', 'shield', 'cross', 'skip'];
 
 function mockAudioPlatform() {
   return {
@@ -21,7 +21,7 @@ function mockAudioPlatform() {
   };
 }
 
-test('五个音效均为短小的单声道 PCM，首尾无突变，峰值留有余量', () => {
+test('对局与卡牌音效均为短小的单声道 PCM，首尾无突变，峰值留有余量', () => {
   const platform = mockAudioPlatform();
   const audio = new Audio({ platform });
   for (const name of cues) {

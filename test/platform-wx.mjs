@@ -4,6 +4,7 @@
  * 目的：在没有开发者工具的环境里，也能证明微信侧适配是可用的。
  */
 
+import table from '../src/render/table.js';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 
@@ -267,10 +268,8 @@ await test('用 wx 打桩能启动到首页、进对局并完成一次开火', (
   const dbg = game.app.current.debug(game.g);
   const nose = dbg.state.match.enemy.planes[0].nose;
   const box = dbg.layout.board;
-  const point = game.g.viewport.toScreen(
-    box.x + (nose % 10) * box.cell + box.cell / 2,
-    box.y + Math.floor(nose / 10) * box.cell + box.cell / 2
-  );
+  const center = table.center(box,{x:nose%10,y:Math.floor(nose/10)});
+  const point = game.g.viewport.toScreen(center.x,center.y);
   const touch = { identifier: 0, clientX: point.x, clientY: point.y };
   state.touches.start({ changedTouches: [touch], touches: [touch] });
   state.touches.end({ changedTouches: [touch], touches: [] });

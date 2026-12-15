@@ -6,19 +6,19 @@
  */
 
 var THEME = {
-  bg: '#AEEAFF',
-  panel: '#FFFFFF',
-  panelEdge: '#B5D8F3',
-  text: '#29345F',
-  sub: '#52658C',
-  accent: '#FF5165',
-  accentDeep: '#BA284F',
-  accentSoft: '#FFE4E9',
-  blue: '#1462B4',
-  ice: '#E9F6FF',
-  ok: '#10816F',
+  bg: '#072C33',
+  panel: '#FFF2D5',
+  panelEdge: '#B88542',
+  text: '#103537',
+  sub: '#46605B',
+  accent: '#CE452D',
+  accentDeep: '#A32E23',
+  accentSoft: '#F6D9B7',
+  blue: '#126263',
+  ice: '#D6E3CE',
+  ok: '#09665C',
   warn: '#FFB427',
-  danger: '#C33C50'
+  danger: '#A32E23'
 };
 
 function pathRoundRect(ctx, x, y, w, h, r) {

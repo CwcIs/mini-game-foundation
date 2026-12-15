@@ -18,13 +18,24 @@ var DIRECTIONS = ['向左','向上','向右','向下'];
 function layout(g) {
   var vp = g.viewport;
   var room = 1334-vp.safeTop-vp.safeBottom;
+  if (vp.bounds.w>=1700 && vp.safeBottom<110 && vp.safeTop<160) {
+    var top=vp.safeTop+(room-1100)/2;
+    return {
+      wide:true, top:top,
+      back:r(-448,top,86,86), board:{x:-421,y:top+234,cell:82,paper:true},
+      slots:[r(516,288,625,164),r(516,476,625,164),r(516,664,625,164)],
+      rotate:r(516,877,143,89), remove:r(677,877,143,89),
+      random:r(838,877,143,89), clear:r(999,877,143,89),
+      confirm:r(516,1010,625,112)
+    };
+  }
   var cell = Math.min(64,Math.floor((room-614)/10));
   var y = Math.round(vp.safeTop+(room-cell*10-586)/2);
   var deck = y+cell*10+248;
   return {
     top: y,
     back: r(32,y,88,88),
-    board: { x: 395-5*cell, y: y+202, cell: cell },
+    board: { x: 395-5*cell, y: y+202, cell: cell, paper:true },
     slots: [r(28,deck,218,102),r(266,deck,218,102),r(504,deck,218,102)],
     rotate: r(28,deck+128,158,88), remove: r(206,deck+128,158,88),
     random: r(386,deck+128,158,88), clear: r(564,deck+128,158,88),
@@ -35,10 +46,12 @@ function layout(g) {
 function header(v,s,l) {
   var c=v.c, y=l.top+44;
   ui.button(v,l.back,'','light','back');
-  label(c,'手动布阵',375,y+4,50,'#2052A1','bold','center','#2052A1',12);
-  label(c,'手动布阵',375,y,50,'#FFF','bold','center','#2052A1',10);
-  fill(c,551,y-30,171,60,30,'rgba(27,81,154,0.74)');
-  label(c,'已放 '+s.count+' / 3',637,y,27,'#FFF');
+  c.save();
+  if (l.wide) c.translate(-410,0);
+  ui.wings(c,375,y,116,.55);
+  ui.display(c,'手动布阵',375,y,49,'#FFF1D2');
+  label(c,'已放 '+s.count+' / 3',637,y,27,'#F2CE88');
+  c.restore();
 }
 
 function hint(v,s,l) {
@@ -49,7 +62,7 @@ function hint(v,s,l) {
   label(c,(i+1)+' 号机  ·  '+DIRECTIONS[s.dirs[i]],160,y,25,color[1]);
   var msg='点格子放机头，按住可预览';
   var fg=T.sub;
-  if (s.poses[s.selected]) msg = '可拖动飞机，或点下方旋转';
+  if (s.poses[s.selected]) msg = '可拖动飞机，或点旋转调整';
   if (p && p.pose) {
     msg = p.reason || (board.coord(p.pose)+'  ·  '+(v.input.primary.down ? '松手放置' : '点击放置'));
     fg = p.reason ? T.accentDeep : T.ok;
@@ -80,7 +93,7 @@ function grid(v,s,b) {
     var col = i%10, row = Math.floor(i/10);
     var x=b.x+col*size, y=b.y+row*size;
     var slot = s.owners[i]-1;
-    if (slot<0) board.drawCell(c,x,y,size,'u');
+    if (slot<0) board.drawCell(c,x,y,size,'u',false,null,true);
     else {
       var nose = s.poses[slot].x===col && s.poses[slot].y===row;
       if (moving && slot===selected && v.input.primary.down) c.globalAlpha = .26;
@@ -105,11 +118,26 @@ function slot(v,s,i) {
   var colors = FLEET[i];
   var x = box.x, y = box.y;
   var action = ui.interaction(v.input,box);
-  fill(c,x,y+6,box.w,box.h,27,active ? colors[1] : '#AACBE8');
+  fill(c,x,y+6,box.w,box.h,14,active ? colors[1] : '#061F22');
   y += action===2 ? 4 : action===1 ? -2 : 0;
-  fill(c,x,y,box.w,box.h,27,active ? colors[2] : '#FFF');
-  edge(c,x,y,box.w,box.h,27,active ? colors[1] : '#BDDDF7',active ? 4 : 2);
+  fill(c,x,y,box.w,box.h,14,active ? '#FFE0A2' : '#FFF2D5');
+  edge(c,x,y,box.w,box.h,14,active ? '#F4B340' : '#B58952',active ? 4 : 2);
   var pose=s.poses[i], dir=s.dirs[i], offsets=s.offsets[dir];
+  var wide=s.layout.wide;
+  if (wide) {
+    var atlas=v.illustrations && v.illustrations.fleet;
+    if (atlas && c.drawImage) {
+      var sw=atlas.width/3;
+      c.drawImage(atlas,i*sw+1,1,sw-2,atlas.height-2,x+11,y+10,144,144);
+    }
+    art.line(c,x+405,y+20,x+405,y+144,2,'#C79A5E');
+    ui.display(c,(i+1)+' 号机',x+276,y+55,37,colors[1]);
+    label(c,pose ? board.coord(pose)+' · '+DIRECTIONS[dir] : '待放置',x+276,y+109,29,T.sub);
+    c.save();
+    c.translate(x+432,y+7);
+    c.scale(1.46,1.46);
+    x=y=0;
+  }
   var ox=x+52+(dir===2 ? 21 : dir===0 ? -21 : 0);
   var oy=y+51+(dir===3 ? 21 : dir===1 ? -21 : 0);
   for (var j=0;j<offsets.length;j++) {
@@ -117,6 +145,7 @@ function slot(v,s,i) {
     fill(c,px-6,py-6,12,12,3,j===0 ? colors[1] : colors[0]);
     if (!j) art.disk(c,px,py,3,'#FFF');
   }
+  if (wide) { c.restore(); return; }
   label(c,(i+1)+' 号机',x+147,y+34,27,colors[1]);
   label(c,pose ? board.coord(pose) : '待放置',x+147,y+70,24,T.sub,'normal');
 }
@@ -125,8 +154,18 @@ function render(s) {
   var v=s.view, c=v.c, l=s.layout, b=l.board;
   sky.environment(v,s.time);
   header(v,s,l);
-  ui.panel(c,26,l.top+110,698,110+10*b.cell,40);
-  hint(v,s,l);
+  if (l.wide) {
+    ui.panel(c,-485,l.top+116,900,975);
+    c.save();
+    c.translate(-410,16);
+    hint(v,s,l);
+    c.restore();
+    ui.wings(c,828,202,131,.85);
+    ui.display(c,'出战机群',828,202,52,'#FFF2CF');
+  } else {
+    ui.panel(c,26,l.top+110,698,110+10*b.cell);
+    hint(v,s,l);
+  }
   grid(v,s,b);
   for (var i=0; i<3; i++) slot(v,s,i);
   ui.button(v,l.rotate,'旋转','light');
@@ -136,11 +175,7 @@ function render(s) {
   if (s.count===3) {
     ui.button(v,l.confirm,'确认出战','main','play');
   } else {
-    var a=l.confirm;
-    fill(c,a.x,a.y+6,a.w,a.h,48,'#A5B9D3');
-    fill(c,a.x,a.y,a.w,a.h,48,'#E9F3FD');
-    edge(c,a.x,a.y,a.w,a.h,48,'#A5B9D3',3);
-    label(c,'还需放置 '+(3-s.count)+' 架飞机',375,a.y+48,32,T.sub);
+    ui.button(v,l.confirm,'还需放置 '+(3-s.count)+' 架飞机','off',null,true);
   }
 }
 

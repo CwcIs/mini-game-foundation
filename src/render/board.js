@@ -22,6 +22,12 @@ var CELL = {
   d: ['#CFD5E4','#B1BBD2']
 };
 
+var PAPER = {
+  u:['#9CBFB1','#638F84'], m:['#E5E2CF','#E5E2CF'],
+  h:['#FFC259','#CD8118'], k:['#D84D39','#9D3428'],
+  p:['#4C98A7','#24596A'], n:['#155677','#113F58'], d:['#BFC1B6','#999D92']
+};
+
 function stateOf(board,i,own,reveal) {
   var shot = board.shots[i];
   if (shot === 3) return own ? 'd' : 'k';
@@ -34,16 +40,22 @@ function stateOf(board,i,own,reveal) {
   return 'u';
 }
 
-function drawCell(c,x,y,s,state,nose,fleet) {
-  var palette = fleet || CELL[state];
+function drawCell(c,x,y,s,state,nose,fleet,paper) {
+  var palette = fleet || (paper ? PAPER : CELL)[state];
   var tight = state === 'p' || state === 'k' || state === 'n' || state === 'd';
   var gap = s * (tight ? .02 : .043);
   var w = s - gap * 2;
   var depth = s < 28 || state === 'm' ? 0 : s*.066;
-  var radius = s*(tight ? .13 : .19);
+  var radius = s*(paper ? .09 : tight ? .13 : .19);
   var cx = x+s/2, cy = y+(s-depth)/2;
   if (depth) fill(c,x+gap,y+gap,w,w,radius,palette[1]);
   fill(c,x+gap,y+gap,w,w-depth,radius,fleet && state === 'n' ? palette[1] : palette[0]);
+  if (paper && state==='u' && s>36) {
+    c.fillStyle='rgba(255,255,225,.26)';
+    c.fillRect(x+gap+3,y+gap+1,w-6,2);
+    c.fillStyle='rgba(22,81,75,.24)';
+    c.fillRect(cx-1.6,cy-1.6,3.2,3.2);
+  }
   if (state === 'm') {
     art.disk(c,cx,cy,s*.12,'#8195B5');
   } else if (state === 'h') {
@@ -59,11 +71,11 @@ function drawCell(c,x,y,s,state,nose,fleet) {
   }
 }
 
-function drawBoard(c,x,y,cell,board,own,reveal) {
+function drawBoard(c,x,y,cell,board,own,reveal,paper) {
   for (var i=0; i<SIZE*SIZE; i++) {
     var type = stateOf(board,i,own,reveal);
     var fleet = own && (type === 'p' || type === 'n') ? FLEET[board.grid[i]-1] : null;
-    drawCell(c,x+i%SIZE*cell,y+Math.floor(i/SIZE)*cell,cell,type,type === 'k' && board.nose[i],fleet);
+    drawCell(c,x+i%SIZE*cell,y+Math.floor(i/SIZE)*cell,cell,type,type === 'k' && board.nose[i],fleet,paper);
   }
 }
 
@@ -92,7 +104,7 @@ function paint(c,box,board,own,reveal,revision) {
         var k = cache.canvas.width / width;
         cache.ctx.setTransform(k,0,0,k,0,0);
         cache.ctx.clearRect(0,0,width,width);
-        drawBoard(cache.ctx,0,0,box.cell,board,own,reveal);
+        drawBoard(cache.ctx,0,0,box.cell,board,own,reveal,box.paper);
         cache.revision = revision;
         cache.reveal = reveal;
       }
@@ -102,7 +114,7 @@ function paint(c,box,board,own,reveal,revision) {
       box.cache = null;
     }
   }
-  drawBoard(c,box.x,box.y,box.cell,board,own,reveal);
+  drawBoard(c,box.x,box.y,box.cell,board,own,reveal,box.paper);
 }
 
 function cellAt(box,x,y) {
@@ -117,12 +129,13 @@ function coord(p) {
 }
 
 function axes(c,b,aim) {
+  var fg=b.paper ? '#35595A' : T.sub;
   for (var i=0; i<SIZE; i++) {
     var x = b.x+(i+.5)*b.cell, y = b.y+(i+.5)*b.cell;
     var col = aim && aim.x === i;
     var row = aim && aim.y === i;
-    ui.label(c,String.fromCharCode(65+i),x,b.y-19,col ? 29 : 24,col ? T.accentDeep : T.sub);
-    ui.label(c,i+1,b.x-24,y,row ? 28 : 23,row ? T.accentDeep : T.sub);
+    ui.label(c,String.fromCharCode(65+i),x,b.y-19,col ? 29 : 24,col ? T.accentDeep : fg);
+    ui.label(c,i+1,b.x-24,y,row ? 28 : 23,row ? T.accentDeep : fg);
   }
 }
 

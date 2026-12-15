@@ -36,7 +36,7 @@ function interaction(input, r) {
 }
 
 function view(g) {
-  return { c: g.app.ctx2d, input: g.input, bounds: g.viewport.bounds, paints: Object.create(null) };
+  return { c: g.app.ctx2d, input: g.input, illustrations: g.illustrations, bounds: g.viewport.bounds, paints: Object.create(null) };
 }
 
 /* 缓存只随视口/场景重建；动效通过位置和透明度实现，不创建逐帧渐变。 */
@@ -63,54 +63,76 @@ function label(c, str, x, y, size, color, weight, align, outline, thickness) {
   c.fillText(String(str), x, y);
 }
 
-function panel(c, x, y, w, h, radius) {
-  var r = radius || 36;
-  fill(c, x, y + 13, w, h, r, 'rgba(45,93,160,0.13)');
-  fill(c, x, y + 7, w, h, r, '#A3C9ED');
-  fill(c, x, y, w, h, r, '#FFFFFF');
-  edge(c, x + 3, y + 3, w - 6, h - 6, r-3, '#E7F6FF', 5);
+var gold='#E8BC75', cream='#FFF1D1';
+
+function display(c,text,x,y,size,color,align) {
+  c.font='bold '+size+'px "STZhongsong", "Songti SC", "SimSun", Georgia, serif';
+  c.textAlign=align || 'center';
+  c.textBaseline='middle';
+  c.fillStyle=color;
+  c.fillText(text,x,y);
 }
 
-var RED = ['#FF917E','#FF5C6C','#F63660'];
-var BLUE = ['#60C3FF','#318AFF','#3067E1'];
-var WHITE = ['#FFFFFF','#FFFFFF','#E4F4FF'];
-function button(v, r, text, kind, icon, locked) {
-  var c = v.c;
-  var primary = kind === 'main';
-  var blue = kind === 'blue';
-  var raised = primary || blue;
-  var state = locked ? 0 : interaction(v.input, r);
-  var x = r.x, w = r.w, h = r.h;
-  var radius = h * .5;
-  var depth = raised ? 11 : 7;
-  var y = r.y + (state === 2 ? depth - 1 : state === 1 ? -3 : 0);
-  var color = raised ? '#FFF' : (kind === 'off' ? '#68789A' : '#28578F');
-  var bg = gradient(v, String(kind) + r.y, r.y, h, primary ? RED : blue ? BLUE : WHITE);
-  fill(c,x-2,r.y+depth+6,w+4,h+2,radius+2,'rgba(49,78,140,0.14)');
-  fill(c,x,r.y+depth,w,h,radius,primary ? '#C02152' : blue ? '#1559B8' : '#91BEE6');
-  fill(c,x,y,w,h,radius,bg);
-  edge(c,x,y,w,h,radius,primary ? '#C1214B' : blue ? '#186DC7' : '#7EB5E8', raised ? 4 : 3);
-  edge(c,x+5,y+5,w-10,h-10,radius-5,raised ? 'rgba(255,255,255,0.49)' : '#FFF',4);
-  if (raised) {
-    fill(c,x+h*.39,y+11,w-h*.78,h*.31,h*.2,'rgba(255,255,255,0.12)');
-    art.line(c,x+29,y+31,x+39,y+25,8,'rgba(255,255,255,0.8)');
-    art.disk(c,x+51,y+21,3,'#FFF');
+// 徽章两翼及短金线
+function wings(c,x,y,gap,size,color) {
+  for (var side=-1;side<=1;side+=2) {
+    c.save();
+    c.translate(x+side*gap,y);
+    c.scale(side*size,size);
+    for (var i=0;i<3;i++) {
+      var end=70-i*14;
+      art.polygon(c,0,i*12-14,1,[0,0,end,0,end-7,7,4,7],color || gold);
+    }
+    c.restore();
   }
-  var size = primary ? (h >= 110 ? 50 : 42) : blue ? 38 : (w < 215 ? 28 : w < 300 ? 30 : 34);
-  var center = x + w/2;
+}
+
+function panel(c,x,y,w,h) {
+  fill(c,x,y+9,w,h,25,'rgba(0,12,18,.45)');
+  fill(c,x,y+4,w,h,25,'#9A6637');
+  fill(c,x,y,w,h,25,T.panel);
+  edge(c,x+2,y+2,w-4,h-4,24,'#E9BB6B',3);
+  edge(c,x+9,y+9,w-18,h-18,17,'#B8874B',1.7);
+  for (var i=0;i<4;i++) {
+    var a=x+(i%2 ? w-16 : 16), b=y+(i<2 ? 16 : h-16);
+    art.spark(c,a,b,6,'#B78042');
+  }
+}
+
+var RED=['#E85B37','#C33D26','#A6261A'];
+var GREEN=['#226161','#124B4D','#0B3439'];
+var MUTED=['#506862','#304F4E'];
+function button(v,r,text,kind,icon,locked) {
+  var c=v.c, primary=kind==='main', off=kind==='off';
+  var state=locked ? 0 : interaction(v.input,r);
+  var x=r.x, w=r.w, h=r.h, mid=x+w/2;
+  var y=r.y+(state===2 ? 5 : state===1 ? -3 : 0);
+  var depth=state===2 ? 1 : 6;
+  var color=off ? '#CFD6C8' : cream;
+  var radius=!text ? h/2 : 15;
+  var paint=gradient(v,kind+r.y+'-'+h,r.y,h,primary ? RED : off ? MUTED : GREEN);
+  fill(c,x,y+depth+3,w,h,radius,'rgba(0,12,16,.38)');
+  fill(c,x,y+depth,w,h,radius,primary ? '#64201D' : '#091F24');
+  fill(c,x,y,w,h,radius,paint);
+  edge(c,x+1,y+1,w-2,h-2,radius,state ? '#FFF3BC' : off ? '#819588' : gold,primary ? 4 : 2.6);
   if (text) {
-    if (icon) center += size*.68;
-    var shade = primary ? '#C62B4F' : '#1D64C6';
-    if (raised) label(c,text,center,y+radius+5,size,shade);
-    label(c,text,center,y+radius+1,size,color,'bold','center',raised ? shade : null,raised ? 3 : 0);
-    if (icon) art.icon(c,icon,center - size*(text.length/2+.88),y+radius,size*.98,color);
-  } else if (icon) art.icon(c,icon,center,y+radius,42,color);
+    edge(c,x+7,y+7,w-14,h-14,radius-5,primary ? '#FFB06C' : '#518076',1.6);
+    var size=primary ? (h>=110 ? 51 : 43) : kind==='blue' ? 38 : w<215 ? 28 : w<300 ? 30 : 33;
+    var center=mid+(icon ? size*.64 : 0);
+    if (primary) {
+      display(c,text,center,y+h/2+4,size,'#821F17');
+      display(c,text,center,y+h/2,size,color);
+      art.spark(c,x+33,y+h/2,8,gold);
+      art.spark(c,x+w-33,y+h/2,8,gold);
+    } else label(c,text,center,y+h/2,size,color);
+    if (icon) art.icon(c,icon,center-size*(text.length/2+.87),y+h/2,size*.92,primary ? cream : gold);
+  } else if (icon) art.icon(c,icon,mid,y+h/2,42,off ? color : gold);
 }
 
 function modal(v, r, time) {
   var c = v.c, b = v.bounds;
   var t = Math.min(1, time / 175);
-  c.fillStyle = 'rgba(19,33,78,' + (t * .55).toFixed(3) + ')';
+  c.fillStyle = 'rgba(0,16,17,' + (t * .72).toFixed(3) + ')';
   c.fillRect(b.x, b.y, b.w, b.h);
   c.save();
   if (t < 1 && c.translate) c.translate(0, 36 * (1-t) * (1-t));
@@ -118,10 +140,8 @@ function modal(v, r, time) {
 }
 
 function heading(c, title, y) {
-  var side = title.length * 25 + 38;
-  art.spark(c,375-side,y,16,'#FFBC22','#EE941B');
-  art.spark(c,375+side,y,16,'#FFBC22','#EE941B');
-  label(c,title,375,y,48);
+  wings(c,375,y,title.length*24+19,.59,'#B58240');
+  display(c,title,375,y,48,T.text);
 }
 
 function formatTime(ms) {
@@ -134,5 +154,5 @@ function formatTime(ms) {
 module.exports = {
   rect: rect, contains: contains, clicked: clicked, action: action, interaction: interaction,
   view: view, gradient: gradient, label: label, panel: panel, button: button, modal: modal,
-  heading: heading, formatTime: formatTime
+  display: display, wings: wings, heading: heading, formatTime: formatTime
 };

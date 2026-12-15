@@ -4,6 +4,7 @@
  * 不属于发布产物，但每次改动都必须跑过（SPEC 第 16 章 DoD）。
  */
 
+import table from '../src/render/table.js';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 
@@ -366,10 +367,8 @@ await test('首页 → 对局 → 点机头击落 → AI 回手', () => {
   const dbg = scene.debug(game.g);
   const nose = dbg.state.match.enemy.planes[0].nose;
   const box = dbg.layout.board;
-  const point = game.g.viewport.toScreen(
-    box.x + (nose % 10) * box.cell + box.cell / 2,
-    box.y + Math.floor(nose / 10) * box.cell + box.cell / 2
-  );
+  const center = table.center(box,{x:nose%10,y:Math.floor(nose/10)});
+  const point = game.g.viewport.toScreen(center.x,center.y);
   game.platform.__touch('start', point.x, point.y);
   game.platform.__touch('end', point.x, point.y);
   frames(game.app, game.platform, 1);
@@ -378,7 +377,7 @@ await test('首页 → 对局 → 点机头击落 → AI 回手', () => {
   assert.equal(afterShot.match.enemy.destroyed, 1);
   assert.equal(afterShot.phase, 'ai');
 
-  frames(game.app, game.platform, 80, 16.7);
+  frames(game.app, game.platform, Math.ceil(afterShot.aiDuration/16.7)+2, 16.7);
   const afterAi = scene.debug(game.g).state;
   const shots = afterAi.match.player.shots.reduce((sum, v) => sum + v, 0);
   assert.ok(shots >= 1, 'AI 应在我方棋盘落子');
@@ -419,14 +418,12 @@ await test('打满 3 架进入结算，再来一局重开', () => {
     const state = scene.debug(game.g).state;
     const alive = state.match.enemy.planes.find((plane) => plane.alive);
     const box = scene.debug(game.g).layout.board;
-    point = game.g.viewport.toScreen(
-      box.x + (alive.nose % 10) * box.cell + box.cell / 2,
-      box.y + Math.floor(alive.nose / 10) * box.cell + box.cell / 2
-    );
+    const center = table.center(box,{x:alive.nose%10,y:Math.floor(alive.nose/10)});
+    point = game.g.viewport.toScreen(center.x,center.y);
     game.platform.__touch('start', point.x, point.y);
     game.platform.__touch('end', point.x, point.y);
     frames(game.app, game.platform, 1);
-    frames(game.app, game.platform, 80);
+    frames(game.app, game.platform, Math.ceil(state.aiDuration/16)+2);
   }
 
   const over = scene.debug(game.g).state;

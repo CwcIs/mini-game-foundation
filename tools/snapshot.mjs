@@ -9,6 +9,7 @@
  *   场景：home / home-rules / placement / battle / pause / result / review / placeholder
  */
 
+import table from '../src/render/table.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
@@ -127,18 +128,18 @@ const platform = require('../src/platform/mock.js').create({
 });
 
 const recorder = createRecorder();
-/* 只读项目内 PNG 的尺寸，像素留给 Pillow 解码；同步完成加载以便确定性地取帧。 */
+/* 读取项目内 PNG 和机舱背景的尺寸，像素留给 Pillow 解码；同步完成加载以便确定性地取帧。 */
 platform.createImage = () => ({
   set src(value) {
     const src = path.posix.normalize(value.replace(/^\//, ''));
-    if (!/^assets\/[\w./-]+\.png$/i.test(src) || !fs.existsSync(path.join(ROOT, src))) {
+    if (!/^assets\/[\w./-]+\.(png|jpg)$/i.test(src) || !fs.existsSync(path.join(ROOT, src))) {
       if (this.onerror) this.onerror(new Error('资源不存在 ' + src));
       return;
     }
     const data = fs.readFileSync(path.join(ROOT, src));
     this._src = src;
-    this.width = data.readUInt32BE(16);
-    this.height = data.readUInt32BE(20);
+    this.width = src.endsWith('.jpg') ? 1440 : data.readUInt32BE(16);
+    this.height = src.endsWith('.jpg') ? 810 : data.readUInt32BE(20);
     if (this.onload) this.onload();
   },
   get src() { return this._src; }
@@ -197,8 +198,9 @@ if (baseScene === 'battle') {
   /* 对局展示击落、击中两种反馈，结算则直接打完三架。 */
   const targets = ['result', 'review'].includes(sceneName) ? planes.map(p => p.nose) : [planes[0].nose, planes[1].cells[2]];
   for (const i of targets) {
-    tap(box.x + (i % 10 + 0.5) * box.cell, box.y + (Math.floor(i / 10) + 0.5) * box.cell);
-    frames(80);
+    const center=table.center(box,{x:i%10,y:Math.floor(i/10)});
+    tap(center.x,center.y);
+    frames(Math.ceil(state.aiDuration/16.7)+2);
   }
   if (sceneName === 'pause') tapButton(layout.pause);
   if (sceneName === 'review') tapButton(layout.review);

@@ -45,7 +45,7 @@ function create() {
     canvasEl.style.height = '100%';
     canvasEl.style.touchAction = 'none';
     document.body.style.margin = '0';
-    document.body.style.background = '#aeeaff';
+    document.body.style.background = '#082D31';
     document.body.appendChild(canvasEl);
     return canvasEl;
   }

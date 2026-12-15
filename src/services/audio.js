@@ -4,7 +4,7 @@
  * 音频单例管理：切后台全停，恢复不自动续播。增加可重触发的短音效。SPEC-R12.1 R12.2
  */
 
-var CUES = ['tap', 'miss', 'hit', 'destroy', 'win'];
+var CUES = ['tap', 'miss', 'hit', 'destroy', 'win', 'scan', 'shield', 'cross', 'skip'];
 
 function Audio(deps) {
   var opts = deps || {};

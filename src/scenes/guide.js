@@ -6,6 +6,8 @@ var board = require('../render/board');
 var draw = require('../render/draw');
 var art = require('../render/icons');
 var model = require('./airplane-model');
+var cards = require('./cards').list;
+var stamps = require('../render/card-view');
 var T = draw.THEME;
 var NOSE = model.index(2,0);
 var SHAPE = model.shape(2,0,1);
@@ -16,7 +18,8 @@ var CUES = ['tap','destroy','hit','miss'];
 
 function layout(l) {
   l.panel = ui.rect(48,150,654,1034);
-  l.close = ui.rect(113,1034,524,100);
+  l.close = ui.rect(386,1034,253,100);
+  l.guideTab = ui.rect(111,1034,253,100);
   l.dismiss = ui.rect(598,169,88,88);
   l.practice = GRID;
 }
@@ -39,7 +42,11 @@ function update(s,l,dt,g,p) {
     g.audio.cue('tap');
     return true;
   }
-  if (ui.clicked(GRID,p)) {
+  if (ui.clicked(l.guideTab,p)) {
+    s.showCards=!s.showCards;
+    g.audio.cue('tap');
+    g.input.reset();
+  } else if (!s.showCards && ui.clicked(GRID,p)) {
     s.selected = index(p.x,p.y);
     s.status = s.selected === NOSE ? 1 : SHAPE.indexOf(s.selected) !== -1 ? 2 : 3;
     s.ttl = 1800;
@@ -61,7 +68,7 @@ function demo(v,s) {
     if (s.status === 1 && occupied) status = 'k';
     if (s.status === 2 && s.selected === i) status = 'h';
     if (s.status === 3 && s.selected === i) status = 'm';
-    board.drawCell(c,x,y,CELL,status,i === NOSE);
+    board.drawCell(c,x,y,CELL,status,i === NOSE,null,true);
     if (hovered === i) draw.strokeRoundRect(c,x+2,y+2,CELL-4,CELL-4,12,T.text,4);
   }
   art.line(c,427,363,473,363,4,T.blue);
@@ -79,17 +86,31 @@ function rule(c,y,n,txt) {
 function render(v,l,s) {
   var c = v.c;
   ui.modal(v,l.panel,s.time);
-  ui.heading(c,'玩法说明',223);
+  ui.heading(c,s.showCards ? '道具卡' : '玩法说明',223);
   art.icon(c,'close',642,213,35,ui.interaction(v.input,l.dismiss) ? T.accentDeep : T.sub);
+  ui.button(v,l.guideTab,s.showCards ? '基础玩法' : '道具卡','light');
+  ui.button(v,l.close,'知道了','main');
+  if (s.showCards) {
+    ui.label(c,'每张限用一次。长按看牌，点选或拖到棋盘使用',375,297,24,T.sub);
+    for (var i=0;i<cards.length;i++) {
+      var y=400+i*158;
+      draw.fillRoundRect(c,78,y-65,594,130,18,'#103D41');
+      stamps.portrait(v,i,90,y-50,150,100,false);
+      ui.label(c,cards[i].name,257,y-24,30,'#EBC17D','bold','left');
+      ui.label(c,cards[i].hint,257,y+23,22,'#FFF3D9','normal','left');
+    }
+    ui.label(c,'护航和侦察不占开火机会，十字只算一次开火',375,972,24,T.sub);
+    c.restore();
+    return;
+  }
   ui.label(c,'每架飞机占 10 格，可以朝向上、下、左、右',375,286,25,T.sub,'normal');
   demo(v,s);
   draw.fillRoundRect(c,104,672,542,70,30,s.status === 1 ? T.accentSoft : T.ice);
   ui.label(c,HINT[s.status],375,707,27,s.status === 1 ? T.accentDeep : T.blue);
   rule(c,798,1,'双方各有 3 架飞机，你先行动。');
-  rule(c,860,2,'轮流点一格，无论是否命中都换手。');
+  rule(c,860,2,'通常轮流开火，也能用道具改变战局。');
   rule(c,922,3,'先击落对方全部 3 架飞机就赢了。');
   ui.label(c,'按住滑动选格，松手开火，移出棋盘取消',375,985,25,T.sub);
-  ui.button(v,l.close,'知道了','main');
   c.restore();
 }
 

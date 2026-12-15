@@ -4,15 +4,20 @@
 var model = require('./airplane-model');
 var board = require('../render/board');
 var ui = require('../render/ui');
+var table = require('../render/table');
 var view = require('../render/battle-view');
 var controls = require('./controls');
 var dialogs = require('./battle-dialogs');
+var cards = require('./cards');
 var state = null;
 
 function layout(g) {
   state.view = ui.view(g);
   state.layout = view.layout(g);
   state.aim = null;
+  state.hand.drag = null;
+  state.hand.peek = null;
+  state.hand.held = 0;
   dialogs.layout(g,state.layout);
 }
 
@@ -23,6 +28,7 @@ function enter(g,params) {
   if (custom) match.player = custom;
   state = {
     match: match, placements: custom ? model.placements(custom) : null,
+    hand: cards.hand(),
     phase: 'player', elapsed: 0, aiTimer: 0, aiDuration: 0,
     clicks: 0, aiClicks: 0, hits: 0, lastPlayer: null, lastAi: null,
     aim: null, notice: '', noticeTtl: 0,
@@ -62,24 +68,102 @@ function notice(text,ms) {
   state.noticeTtl = ms;
 }
 
-function playerFire(g,p) {
-  var res = model.fire(state.match.enemy,p.x,p.y);
-  if (!res.ok) {
-    if (res.reason === 'shot') notice(board.coord(p)+' 已点过，换个格子吧',950);
+function selectCard(g,p) {
+  if (!p) return false;
+  var hand=state.hand;
+  for (var i=0; i<cards.list.length; i++) {
+    var card=cards.list[i];
+    if (!ui.clicked(state.layout[card.id],p)) continue;
+    state.noticeTtl=0;
+    state.aim=null;
+    if (hand.used[card.id]) {
+      hand.selected=null;
+      notice(card.name+'本局已使用',850);
+    }
+    else {
+      hand.selected=hand.selected===card ? null : card;
+      g.audio.cue('tap');
+    }
+    g.input.reset();
+    return true;
+  }
+  return false;
+}
+
+// 在手指抬起前，拖牌只改变预览。取消、切换场景或失去焦点都不花牌。
+function draggedCard(pointer) {
+  if (!pointer || pointer.startX===undefined) return null;
+  for (var i=0;i<cards.list.length;i++) {
+    var card=cards.list[i];
+    if (!state.hand.used[card.id] && ui.contains(state.layout[card.id],pointer.startX,pointer.startY)) return card;
+  }
+  return null;
+}
+
+function consume(g,id,p,area) {
+  state.hand.fx={id:id,cell:p,area:area,at:state.elapsed};
+  g.audio.cue(id);
+  if (id==='shield' || id==='scan') controls.vibrate(g,'light');
+  state.hand.used[id]=true;
+  state.hand.selected=null;
+  state.aim=null;
+  g.input.reset();
+}
+
+function playCell(g,p) {
+  var hand=state.hand, id=hand.selected && hand.selected.id;
+  var enemy=state.match.enemy, own=state.match.player;
+  var i=model.index(p.x,p.y);
+  var targetBoard=id==='shield' ? own : enemy;
+  if (id!=='cross' && targetBoard.shots[i]) {
+    notice(board.coord(p)+' 已点过，换个格子吧',950);
     return;
   }
-  g.input.reset();
-  state.aim = null;
+  if (id==='shield' || id==='scan') {
+    if (id==='shield') {
+      own.shield=i;
+      notice('护航生效  ·  我方 '+board.coord(p)+' 已保护',1800);
+    } else {
+      hand.intel=cards.inspect(enemy,p);
+      notice('侦察  ·  '+board.coord(p)+' 是'+hand.intel.type+'，可继续开火',2100);
+    }
+    consume(g,id,p);
+    return;
+  }
+
+  var cross=id==='cross';
+  var area=cross ? cards.area(enemy,p) : null;
+  var res=cross ? cards.spread(enemy,p) : model.fire(enemy,p.x,p.y);
+  if (cross && !res.count) {
+    notice('范围内已无新目标，请重新选点',1000);
+    return;
+  }
+  if (id) consume(g,id,p,area);
+  else {
+    g.input.reset();
+    state.aim=null;
+  }
+  if (hand.intel && enemy.shots[model.index(hand.intel.x,hand.intel.y)]) hand.intel=null;
   state.clicks++;
-  state.lastPlayer = { x: p.x, y: p.y, state: res.state, ttl: 1600 };
+  state.lastPlayer = { x:p.x, y:p.y, state:res.state, ttl:1600, cross:cross, skipped:id==='skip' };
   if (res.state !== 'miss') state.hits++;
   var down = res.state === 'destroy';
   var message = down ? '击落一架！' : (res.state === 'hit' ? '击中机身，继续找机头' : '未中');
-  state.aiDuration = down ? 1200 : 650;
+  if (cross) message='十字 '+res.count+' 格 · 击中 '+res.hits+' 格 · 击落 '+res.down+' 架';
+  state.aiDuration = down ? 1930 : 1780;
   notice(board.coord(p)+'  ·  '+message,state.aiDuration);
   g.audio.cue(res.state);
   if (res.state !== 'miss') controls.vibrate(g,down ? 'medium' : 'light');
   if (state.match.enemy.destroyed >= 3) {
+    endGame(g,true);
+    return;
+  }
+  if (id==='skip') {
+    notice('禁飞生效 · 对手跳过一次，请继续开火',1800);
+    return;
+  }
+  state.aiPlan=model.aiPlan(own,state.match.rng);
+  if (!state.aiPlan) {
     endGame(g,true);
     return;
   }
@@ -90,33 +174,37 @@ function playerFire(g,p) {
 function aiFire(g) {
   /* AI 思考期间按下还未抬起的手指不能带到玩家回合。 */
   g.input.reset();
-  var i = model.aiPick(state.match.player,state.match.rng);
-  if (i < 0) {
-    endGame(g,true);
-    return;
-  }
+  var i=state.aiPlan.index;
+  state.aiPlan.fired=true;
   var x=i%model.SIZE, y=Math.floor(i/model.SIZE);
   var res = model.fire(state.match.player,x,y);
   state.aiClicks++;
   state.lastAi = { x: x, y: y, state: res.state, ttl: 1600 };
-  state.aiTimer = 0;
-  state.noticeTtl = 0;
+  g.audio.cue(res.state);
+  notice('对手选择 '+board.coord(state.lastAi)+' · 未中',1050);
   if (res.state === 'destroy') {
     notice('我方损失一架飞机',1250);
     controls.vibrate(g,'medium');
+  } else if (state.match.player.retry===i) {
+    notice('护航拦截 · 机头被击中，飞机仍存活',1900);
   } else if (res.state === 'hit') notice('对手击中了我方飞机',850);
   if (state.match.player.destroyed >= 3) endGame(g,false);
-  else state.phase = 'player';
+
 }
 
 function target(box,p) {
   if (!p) return null;
-  if (p.startX !== undefined && !board.cellAt(box,p.startX,p.startY)) return null;
-  return board.cellAt(box,p.x,p.y);
+  if (p.startX !== undefined && !table.pick(box,p.startX,p.startY)) return null;
+  return table.pick(box,p.x,p.y);
 }
 
 function update(dt,g) {
   var p = ui.action(g.input);
+  var hand=state.hand;
+  var reading=hand.peek;
+  hand.drag=null;
+  hand.peek=null;
+  if (!g.input.primary.down) hand.held=0;
   if (state.modal) {
     dialogs.update(g,state,p,dt);
     return;
@@ -140,14 +228,39 @@ function update(dt,g) {
   state.elapsed += dt;
   if (state.phase === 'ai') {
     state.aiTimer -= dt;
-    if (state.aiTimer <= 0) aiFire(g);
+    if (state.aiTimer<=440 && !state.aiPlan.fired) aiFire(g);
+    if (state.aiTimer<=0 && !state.over) {
+      g.input.reset();
+      state.aiPlan=null;
+      state.phase='player';
+    }
     return;
   }
+  if (reading && ui.clicked(state.layout[reading.id],p)) return;
+  if (selectCard(g,p)) return;
   var box = state.layout.board;
   var pointer = g.input.primary.down ? g.input.primary : g.input.hover;
-  state.aim = target(box,pointer);
+  var held=g.input.primary.down && draggedCard(pointer);
+  if (held && ui.contains(state.layout[held.id],pointer.x,pointer.y)) {
+    hand.held+=dt;
+    if (hand.held>=310) hand.peek=held;
+  } else {
+    hand.held=0;
+    if (held) hand.drag=held;
+  }
+  state.aim=state.hand.drag ? table.pick(box,pointer.x,pointer.y) : target(box,pointer);
+  var dragged=draggedCard(p);
+  if (dragged) {
+    var drop=table.pick(box,p.x,p.y);
+    if (drop) {
+      state.hand.selected=dragged;
+      state.noticeTtl=0;
+      playCell(g,drop);
+    }
+    return;
+  }
   var cell = target(box,p);
-  if (cell) playerFire(g,cell);
+  if (cell) playCell(g,cell);
 }
 
 function render(g) {

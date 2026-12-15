@@ -108,7 +108,7 @@ function icon(c, name, x, y, size, color) {
     bar(5,-8,5,-5,1.8);
     bar(5,-5,8,-5,1.8);
   } else if (name === 'book') {
-    polygon(c, x, y, k, BOOK, '#E0F4FF', fg, 1.8*k);
+    polygon(c, x, y, k, BOOK, '#154849', fg, 1.8*k);
     bar(0,-5,0,7,1.8);
     bar(-6,-3,-3,-2,1.4);
     bar(3,-2,6,-3,1.4);

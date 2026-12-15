@@ -53,7 +53,7 @@ function vibrate(g, kind) {
 function toast(c, text, y, ttl) {
   if (ttl <= 0) return;
   c.globalAlpha = Math.min(1, ttl/170);
-  fill(c,249,y-31,252,62,31,'#2D3D6D');
+  fill(c,249,y-31,252,62,31,'#145554');
   ui.label(c,text,375,y,26,'#FFF');
   c.globalAlpha = 1;
 }

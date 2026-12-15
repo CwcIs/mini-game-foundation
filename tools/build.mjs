@@ -150,7 +150,7 @@ const H5_HTML = [
   '<meta charset="utf-8">',
   '<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">',
   '<title>起飞吧！机长</title>',
-  '<style>html,body{margin:0;height:100%;background:#aeeaff;overflow:hidden}canvas{display:block;user-select:none;-webkit-touch-callout:none}</style>',
+  '<style>html,body{margin:0;height:100%;background:#082D31;overflow:hidden}canvas{display:block;user-select:none;-webkit-touch-callout:none}</style>',
   '</head>',
   '<body>',
   '<script src="./bundle.js"></script>',

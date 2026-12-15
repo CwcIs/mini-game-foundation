@@ -167,8 +167,8 @@ def text_mask(op, k):
 def layer_for(op, k):
     if op["op"] == "image":
         file = os.path.realpath(os.path.join(ROOT, op["src"]))
-        if not file.startswith(os.path.join(ROOT, "assets", "")) or not file.lower().endswith(".png"):
-            raise ValueError("仅支持项目内 PNG 文件")
+        if not file.startswith(os.path.join(ROOT, "assets", "")) or not file.lower().endswith((".png", ".jpg")):
+            raise ValueError("仅支持项目内 PNG 和 JPG 文件")
         with Image.open(file) as source:
             layer = source.convert("RGBA")
         if op.get("crop"):

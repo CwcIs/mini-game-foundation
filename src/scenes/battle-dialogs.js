@@ -73,7 +73,7 @@ function pause(g,s) {
   var v=s.view, c=v.c, l=s.layout;
   ui.modal(v,PAUSE,s.modalTime);
   ui.heading(c,'对局暂停',399);
-  label(c,'第 '+(s.aiClicks+1)+' 回合    ·    '+ui.formatTime(s.elapsed),375,477,32,T.blue);
+  label(c,'第 '+(s.clicks+(s.phase==='ai' ? 0 : 1))+' 回合    ·    '+ui.formatTime(s.elapsed),375,477,32,T.blue);
   label(c,'已击落 '+s.match.enemy.destroyed+' 架    /    损失 '+s.match.player.destroyed+' 架',375,527,26,T.sub);
   controls.settings(g,v,l);
   controls.toast(c,s.toast,397,s.toastTtl);
@@ -116,7 +116,7 @@ function result(g,s) {
   var v=s.view, c=v.c, l=s.layout, data=s.result;
   ui.modal(v,RESULT,s.modalTime);
   var picture = g.illustrations && g.illustrations.pilot;
-  if (picture && c.drawImage) c.drawImage(picture,247,186,256,256*2/3);
+  if (picture && c.drawImage) c.drawImage(picture,247,121,256,256);
   else art.icon(c,s.win ? 'cup' : 'plane',375,282,124,T.blue);
   if (s.win) {
     art.star(c,191,330,33);
@@ -128,9 +128,9 @@ function result(g,s) {
   var msg = s.win ? (data.best ? '击落全部敌机，刷新最快纪录！' : '成功击落全部 3 架敌机！')
     : '击落了 '+s.match.enemy.destroyed+' 架敌机，看看对方的布阵吧';
   label(c,msg,375,491,27,T.sub);
-  draw.fillRoundRect(c,95,537,560,247,32,'#EFF8FF');
-  draw.fillRoundRect(c,374,558,2,205,1,'#D4E6FA');
-  draw.fillRoundRect(c,123,660,504,2,1,'#D4E6FA');
+  draw.fillRoundRect(c,95,537,560,247,32,'#F5E3BC');
+  draw.fillRoundRect(c,374,558,2,205,1,'#CFA164');
+  draw.fillRoundRect(c,123,660,504,2,1,'#CFA164');
   metric(c,235,575,'用时',ui.formatTime(data.timeMs));
   metric(c,515,575,'开火次数',data.clicks);
   metric(c,235,698,'命中率',Math.round(data.accuracy*100)+'%');

@@ -109,6 +109,7 @@ function newBoard() {
     nose: new Uint8Array(TOTAL),
     shots: new Uint8Array(TOTAL),
     planes: [],
+    shield: -1, retry: -1,
     destroyed: 0
   };
 }
@@ -168,24 +169,32 @@ function createBoard(rng) {
 }
 
 /**
- * 开火：0 未中 / 2 击中 / 3 击落（整机 10 格一并标记）。
+ * 开火：0 未开火 / 1 未中 / 2 击中 / 3 击落（整机 10 格一并标记）。
  * @returns {{ok:boolean, state?:string, plane?:number, reason?:string}}
  */
 function fire(board, x, y) {
   if (x < 0 || x >= SIZE || y < 0 || y >= SIZE) return { ok: false, reason: 'bounds' };
   var i = index(x, y);
-  if (board.shots[i]) return { ok: false, reason: 'shot' };
+  if (board.shots[i] && board.retry !== i) return { ok: false, reason: 'shot' };
+  var guarded = board.shield === i;
+  if (guarded) board.shield = -1;
+  if (board.retry === i) board.retry = -1;
+  // 受保护的机头首次只记作击中，之后仍是合法目标。
+  if (guarded && board.nose[i]) board.retry = i;
   var owner = board.grid[i];
   if (!owner) {
     board.shots[i] = 1;
     return { ok: true, state: 'miss' };
   }
   var plane = board.planes[owner - 1];
-  if (!board.nose[i]) {
+  if (!board.nose[i] || guarded) {
     board.shots[i] = 2;
     return { ok: true, state: 'hit', plane: owner - 1 };
   }
-  for (var k = 0; k < plane.cells.length; k++) board.shots[plane.cells[k]] = 3;
+  for (var k = 0; k < plane.cells.length; k++) {
+    if (board.shield === plane.cells[k]) board.shield = -1;
+    board.shots[plane.cells[k]] = 3;
+  }
   plane.alive = false;
   board.destroyed += 1;
   return { ok: true, state: 'destroy', plane: owner - 1 };
@@ -201,9 +210,9 @@ function addNeighbor(cand, seen, board, x, y) {
 
 /**
  * AI 选点：优先补刀已击中格的四邻，否则在未打过的格里随机。
- * 只读自己的 shots，不偷看对方棋盘。
+ * 仅使用已公开的射击记录和可重试标记。
  */
-function aiPick(board, rng) {
+function aiCandidates(board) {
   var cand = [];
   var seen = {};
   var i;
@@ -216,13 +225,29 @@ function aiPick(board, rng) {
     addNeighbor(cand, seen, board, x, y + 1);
     addNeighbor(cand, seen, board, x, y - 1);
   }
-  if (cand.length) return cand[Math.floor(rng() * cand.length)];
+  if (cand.length) return cand;
   var pool = [];
   for (i = 0; i < TOTAL; i++) {
-    if (board.shots[i] === 0) pool.push(i);
+    if (board.shots[i] === 0 || board.retry === i) pool.push(i);
   }
-  if (!pool.length) return -1;
-  return pool[Math.floor(rng() * pool.length)];
+  return pool;
+}
+
+// 镜头只展示真实可选点。只抽一次随机数，暂停和渲染不影响局势。
+function aiPlan(board,rng) {
+  var pool=aiCandidates(board);
+  if (!pool.length) return null;
+  var n=pool.length, key=Math.floor(rng()*n);
+  var path=[];
+  if (n>2) path.push(pool[(key+Math.floor(n*.37))%n]);
+  if (n>1) path.push(pool[(key+Math.floor(n*.67))%n]);
+  path.push(pool[key]);
+  return { path:path, index:pool[key], fired:false };
+}
+
+function aiPick(board,rng) {
+  var plan=aiPlan(board,rng);
+  return plan ? plan.index : -1;
 }
 
 function createMatch(seed) {
@@ -240,5 +265,6 @@ module.exports = {
   createBoard: createBoard,
   fire: fire,
   aiPick: aiPick,
+  aiPlan: aiPlan,
   createMatch: createMatch
 };
