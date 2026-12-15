@@ -1330,7 +1330,7 @@ __registry["src/services/audio.js"] = function(module, exports, require){
  * 音频单例管理：切后台全停，恢复不自动续播。增加可重触发的短音效。SPEC-R12.1 R12.2
  */
 
-var CUES = ['tap', 'miss', 'hit', 'destroy', 'win'];
+var CUES = ['tap', 'miss', 'hit', 'destroy', 'win', 'scan', 'shield', 'cross', 'skip'];
 
 function Audio(deps) {
   var opts = deps || {};
@@ -1615,11 +1615,11 @@ __registry["src/scenes/home.js"] = function(module, exports, require){
 /* 《起飞吧！机长》首页。插画载入与本地存档、按钮响应互不阻塞。SPEC-R5.3 R5.4 */
 var draw = require("src/render/draw.js");
 var ui = require("src/render/ui.js");
-var sky = require("src/render/sky.js");
+var duel = require("src/render/duel.js");
+var stamps = require("src/render/card-view.js");
 var art = require("src/render/icons.js");
 var controls = require("src/scenes/controls.js");
 var guide = require("src/scenes/guide.js");
-var T = draw.THEME;
 var state = null;
 
 function loadArt(g,key) {
@@ -1629,7 +1629,7 @@ function loadArt(g,key) {
     if (!image) return;
     image.onload = function () { g.illustrations[key] = image; };
     image.onerror = function () { g.logger.warn('首页插画载入失败',key); };
-    image.src = 'assets/' + key + '.png';
+    image.src = 'assets/' + key + (key==='cabin' ? '.jpg' : '.png');
   } catch (err) {
     g.logger.warn('使用简版首页',err.message);
   }
@@ -1638,15 +1638,22 @@ function loadArt(g,key) {
 function layout(g) {
   state.view = ui.view(g);
   var vp = g.viewport;
-  var end = Math.min(1246,1334 - vp.safeBottom - 28);
-  var top = Math.max(62,vp.safeTop + 6);
-  var l = {
-    title: ui.rect(32,top,686,686/3),
-    start: ui.rect(94,end-244,562,112),
-    stats: ui.rect(66,end-426,618,144)
+  var top=vp.safeTop-Math.min(90,Math.max(0,-vp.bounds.y-vp.insets.top));
+  var end=1334-vp.safeBottom+Math.min(104,Math.max(0,-vp.bounds.y-vp.insets.bottom))-36;
+  var wide=vp.bounds.w>=1540;
+  var room=end-top;
+  var seat=end-(wide ? 471 : 493);
+  var width=wide ? Math.min(600,(vp.bounds.w-570)/2,room*.46) : Math.min(373,(seat-top-154)*.9);
+  var gap=wide ? Math.min(765,(vp.bounds.w-width)/2-30) : 185;
+  var logo=wide ? 960 : 720;
+  var l={
+    seat:seat, wide:wide, distance:gap, actorWidth:width,
+    title:ui.rect(389-logo/2,top+50,logo,logo/4.5),
+    start:ui.rect(112,end-244,526,112),
+    stats:ui.rect(63,end-403,624,128),
+    pilot:ui.rect(375-gap-width/2,seat-width*1.1,2*gap+width,width*1.1)
   };
-  var height = Math.min(409,(l.stats.y - 81) - (top + 218));
-  l.pilot = ui.rect(375-height*.75,top+225,height*1.5,height);
+  duel.init(g,l);
   controls.settingsLayout(g,l,end-94,true);
   guide.layout(l);
   state.layout = l;
@@ -1656,15 +1663,20 @@ function enter(g) {
   var data = g.save.data || g.save.load();
   if (!g.illustrations) {
     g.illustrations = {};
+    loadArt(g,'sky');
+    loadArt(g,'panorama');
     loadArt(g,'title');
-    loadArt(g,'pilot');
+    loadArt(g,'cards');
+    loadArt(g,'fleet');
+    loadArt(g,'cabin');
+    loadArt(g,'duel');
   }
   state = {
     time: 0, boost: 0, rulesOpen: false, note: '', ttl: 0,
     stats: [
-      ['plane','对战场次',String(data.games || 0),'#3686E1'],
-      ['cup','胜率',data.games ? Math.round(data.wins*100/data.games)+'%' : '—','#F7A812'],
-      ['clock','最快获胜',data.bestTimeMs ? ui.formatTime(data.bestTimeMs) : '—','#F05A78']
+      ['对战场次',String(data.games || 0)],
+      ['胜率',data.games ? Math.round(data.wins*100/data.games)+'%' : '—'],
+      ['最快获胜',data.bestTimeMs ? ui.formatTime(data.bestTimeMs) : '—']
     ]
   };
   layout(g);
@@ -1697,6 +1709,7 @@ function update(dt,g) {
     g.input.reset();
   } else if (ui.clicked(l.pilot,p)) {
     state.boost = 550;
+    state.fox=p.x>375;
     g.audio.cue('hit');
   } else {
     state.note = controls.toggle(g,l,p);
@@ -1705,48 +1718,63 @@ function update(dt,g) {
 }
 
 function graphics(g, c, l) {
-  var time = state.time;
   var image = g.illustrations;
   var title = l.title;
+  var gold='#F2C678';
+  var ey=title.y-13;
+  c.save();
+  ui.wings(c,375,ey,35,1.08,gold);
+  art.star(c,375,ey,27);
+  art.line(c,124,ey,253,ey,1.6,gold);
+  art.line(c,497,ey,626,ey,1.6,gold);
+  c.restore();
   if (image.title && c.drawImage) c.drawImage(image.title,title.x,title.y,title.w,title.h);
-  else ui.label(c,'起飞吧！机长',375,title.y+115,90,'#FFDD52','bold','center','#452556',19);
-  var lift = Math.sin(Math.PI*state.boost/550);
-  var y = l.pilot.y + Math.sin(time/610)*10 - lift*35;
-  var x = l.pilot.x + lift*13;
-  if (image.pilot && c.drawImage) c.drawImage(image.pilot,x,y,l.pilot.w,l.pilot.h);
-  else {
-    art.disk(c,375,y+l.pilot.h/2,132,'#FFF');
-    art.icon(c,'plane',375,y+l.pilot.h/2,166,T.accent);
+  else ui.label(c,'起飞吧！机长',375,title.y+76,94,'#FFF2CE','bold','center','#10363A',9);
+  var lift=Math.sin(Math.PI*state.boost/550);
+  c.save();
+  c.translate(375,l.seat+(l.wide ? -128 : 7));
+  var k=l.wide ? 1.47 : .82;
+  c.scale(k,k);
+  for (var i=0;i<4;i++) {
+    c.save();
+    var side=i-1.5;
+    var w=116;
+    c.translate(side*86,side*side*12-lift*(4-i)*10);
+    c.rotate(side*(.18+.05*lift));
+    draw.fillRoundRect(c,-w/2,-85,w,141,10,'#482418');
+    draw.fillRoundRect(c,-w/2,-91,w,141,10,'#FFE5A2');
+    draw.strokeRoundRect(c,-w/2+4,-87,w-8,133,7,'#A35224',2);
+    stamps.portrait(state.view,i,-w/2+8,-82,w-16,94,false);
+    var id=['shield','cross','scan','skip'][i];
+    var tone=['#087D78','#BD4833','#285B87','#75436A'][i];
+    art.disk(c,0,26,18,tone);
+    stamps.emblem(c,id,0,26,.41,tone);
+    c.restore();
   }
-  if (lift > 0) {
-    art.star(c,110-lift*18,y+l.pilot.h*.5,19*lift);
-    art.star(c,628+lift*28,y+32,28*lift);
-    art.star(c,617+lift*28,y+l.pilot.h*.94,19*lift);
-  }
+  c.restore();
 }
 
 function stats(c,l) {
-  var r = l.stats;
-  var y = r.y;
-  ui.panel(c,r.x,y,r.w,r.h,42);
+  var r=l.stats;
+  var y=r.y;
   for (var i=0; i<3; i++) {
-    var col = state.stats[i];
-    var x = r.x+(i+.5)*r.w/3;
-    if (i) draw.fillRoundRect(c,x-104,y+34,3,76,2,'#DAEBF8');
-    var width = col[1].length*25;
-    art.icon(c,col[0],x-width/2-6,y+44,32,col[3]);
-    ui.label(c,col[1],x+21,y+44,25,T.sub);
-    ui.label(c,col[2],x,y+99,col[2].length > 6 ? 33 : 42);
+    var col=state.stats[i];
+    var x=r.x+(i+.5)*r.w/3;
+    if (i) {
+      art.line(c,x-104,y+17,x-104,y+105,1.5,'#BD9355');
+      art.spark(c,x-104,y+61,6,'#EBC17D');
+    }
+    ui.label(c,col[0],x,y+23,28,'#F5CE8D');
+    ui.display(c,col[1],x,y+82,col[1].length>6 ? 36 : 50,'#FFF3D7');
   }
 }
 
 function render(g) {
   var v = state.view, c = v.c, l = state.layout;
   var y = l.stats.y-46;
-  sky.environment(v,state.time);
-  sky.glints(c,state.time);
+  duel.lobby(v,l,state.time,state.boost,state.fox);
   graphics(g,c,l);
-  ui.label(c,'点中机头，先击落 3 架获胜',375,y,30,'#324471','bold','center','#FFFFFF',7);
+  ui.wings(c,l.start.x+l.start.w/2,l.start.y+56,268,1.05);
   stats(c,l);
   ui.button(v,l.start,'开始对战','main','play',state.rulesOpen);
   controls.settings(g,v,l,state.rulesOpen);
@@ -1963,15 +1991,20 @@ __registry["src/scenes/battle.js"] = function(module, exports, require){
 var model = require("src/scenes/airplane-model.js");
 var board = require("src/render/board.js");
 var ui = require("src/render/ui.js");
+var table = require("src/render/table.js");
 var view = require("src/render/battle-view.js");
 var controls = require("src/scenes/controls.js");
 var dialogs = require("src/scenes/battle-dialogs.js");
+var cards = require("src/scenes/cards.js");
 var state = null;
 
 function layout(g) {
   state.view = ui.view(g);
   state.layout = view.layout(g);
   state.aim = null;
+  state.hand.drag = null;
+  state.hand.peek = null;
+  state.hand.held = 0;
   dialogs.layout(g,state.layout);
 }
 
@@ -1982,6 +2015,7 @@ function enter(g,params) {
   if (custom) match.player = custom;
   state = {
     match: match, placements: custom ? model.placements(custom) : null,
+    hand: cards.hand(),
     phase: 'player', elapsed: 0, aiTimer: 0, aiDuration: 0,
     clicks: 0, aiClicks: 0, hits: 0, lastPlayer: null, lastAi: null,
     aim: null, notice: '', noticeTtl: 0,
@@ -2021,24 +2055,102 @@ function notice(text,ms) {
   state.noticeTtl = ms;
 }
 
-function playerFire(g,p) {
-  var res = model.fire(state.match.enemy,p.x,p.y);
-  if (!res.ok) {
-    if (res.reason === 'shot') notice(board.coord(p)+' 已点过，换个格子吧',950);
+function selectCard(g,p) {
+  if (!p) return false;
+  var hand=state.hand;
+  for (var i=0; i<cards.list.length; i++) {
+    var card=cards.list[i];
+    if (!ui.clicked(state.layout[card.id],p)) continue;
+    state.noticeTtl=0;
+    state.aim=null;
+    if (hand.used[card.id]) {
+      hand.selected=null;
+      notice(card.name+'本局已使用',850);
+    }
+    else {
+      hand.selected=hand.selected===card ? null : card;
+      g.audio.cue('tap');
+    }
+    g.input.reset();
+    return true;
+  }
+  return false;
+}
+
+// 在手指抬起前，拖牌只改变预览。取消、切换场景或失去焦点都不花牌。
+function draggedCard(pointer) {
+  if (!pointer || pointer.startX===undefined) return null;
+  for (var i=0;i<cards.list.length;i++) {
+    var card=cards.list[i];
+    if (!state.hand.used[card.id] && ui.contains(state.layout[card.id],pointer.startX,pointer.startY)) return card;
+  }
+  return null;
+}
+
+function consume(g,id,p,area) {
+  state.hand.fx={id:id,cell:p,area:area,at:state.elapsed};
+  g.audio.cue(id);
+  if (id==='shield' || id==='scan') controls.vibrate(g,'light');
+  state.hand.used[id]=true;
+  state.hand.selected=null;
+  state.aim=null;
+  g.input.reset();
+}
+
+function playCell(g,p) {
+  var hand=state.hand, id=hand.selected && hand.selected.id;
+  var enemy=state.match.enemy, own=state.match.player;
+  var i=model.index(p.x,p.y);
+  var targetBoard=id==='shield' ? own : enemy;
+  if (id!=='cross' && targetBoard.shots[i]) {
+    notice(board.coord(p)+' 已点过，换个格子吧',950);
     return;
   }
-  g.input.reset();
-  state.aim = null;
+  if (id==='shield' || id==='scan') {
+    if (id==='shield') {
+      own.shield=i;
+      notice('护航生效  ·  我方 '+board.coord(p)+' 已保护',1800);
+    } else {
+      hand.intel=cards.inspect(enemy,p);
+      notice('侦察  ·  '+board.coord(p)+' 是'+hand.intel.type+'，可继续开火',2100);
+    }
+    consume(g,id,p);
+    return;
+  }
+
+  var cross=id==='cross';
+  var area=cross ? cards.area(enemy,p) : null;
+  var res=cross ? cards.spread(enemy,p) : model.fire(enemy,p.x,p.y);
+  if (cross && !res.count) {
+    notice('范围内已无新目标，请重新选点',1000);
+    return;
+  }
+  if (id) consume(g,id,p,area);
+  else {
+    g.input.reset();
+    state.aim=null;
+  }
+  if (hand.intel && enemy.shots[model.index(hand.intel.x,hand.intel.y)]) hand.intel=null;
   state.clicks++;
-  state.lastPlayer = { x: p.x, y: p.y, state: res.state, ttl: 1600 };
+  state.lastPlayer = { x:p.x, y:p.y, state:res.state, ttl:1600, cross:cross, skipped:id==='skip' };
   if (res.state !== 'miss') state.hits++;
   var down = res.state === 'destroy';
   var message = down ? '击落一架！' : (res.state === 'hit' ? '击中机身，继续找机头' : '未中');
-  state.aiDuration = down ? 1200 : 650;
+  if (cross) message='十字 '+res.count+' 格 · 击中 '+res.hits+' 格 · 击落 '+res.down+' 架';
+  state.aiDuration = down ? 1930 : 1780;
   notice(board.coord(p)+'  ·  '+message,state.aiDuration);
   g.audio.cue(res.state);
   if (res.state !== 'miss') controls.vibrate(g,down ? 'medium' : 'light');
   if (state.match.enemy.destroyed >= 3) {
+    endGame(g,true);
+    return;
+  }
+  if (id==='skip') {
+    notice('禁飞生效 · 对手跳过一次，请继续开火',1800);
+    return;
+  }
+  state.aiPlan=model.aiPlan(own,state.match.rng);
+  if (!state.aiPlan) {
     endGame(g,true);
     return;
   }
@@ -2049,33 +2161,37 @@ function playerFire(g,p) {
 function aiFire(g) {
   /* AI 思考期间按下还未抬起的手指不能带到玩家回合。 */
   g.input.reset();
-  var i = model.aiPick(state.match.player,state.match.rng);
-  if (i < 0) {
-    endGame(g,true);
-    return;
-  }
+  var i=state.aiPlan.index;
+  state.aiPlan.fired=true;
   var x=i%model.SIZE, y=Math.floor(i/model.SIZE);
   var res = model.fire(state.match.player,x,y);
   state.aiClicks++;
   state.lastAi = { x: x, y: y, state: res.state, ttl: 1600 };
-  state.aiTimer = 0;
-  state.noticeTtl = 0;
+  g.audio.cue(res.state);
+  notice('对手选择 '+board.coord(state.lastAi)+' · 未中',1050);
   if (res.state === 'destroy') {
     notice('我方损失一架飞机',1250);
     controls.vibrate(g,'medium');
+  } else if (state.match.player.retry===i) {
+    notice('护航拦截 · 机头被击中，飞机仍存活',1900);
   } else if (res.state === 'hit') notice('对手击中了我方飞机',850);
   if (state.match.player.destroyed >= 3) endGame(g,false);
-  else state.phase = 'player';
+
 }
 
 function target(box,p) {
   if (!p) return null;
-  if (p.startX !== undefined && !board.cellAt(box,p.startX,p.startY)) return null;
-  return board.cellAt(box,p.x,p.y);
+  if (p.startX !== undefined && !table.pick(box,p.startX,p.startY)) return null;
+  return table.pick(box,p.x,p.y);
 }
 
 function update(dt,g) {
   var p = ui.action(g.input);
+  var hand=state.hand;
+  var reading=hand.peek;
+  hand.drag=null;
+  hand.peek=null;
+  if (!g.input.primary.down) hand.held=0;
   if (state.modal) {
     dialogs.update(g,state,p,dt);
     return;
@@ -2099,14 +2215,39 @@ function update(dt,g) {
   state.elapsed += dt;
   if (state.phase === 'ai') {
     state.aiTimer -= dt;
-    if (state.aiTimer <= 0) aiFire(g);
+    if (state.aiTimer<=440 && !state.aiPlan.fired) aiFire(g);
+    if (state.aiTimer<=0 && !state.over) {
+      g.input.reset();
+      state.aiPlan=null;
+      state.phase='player';
+    }
     return;
   }
+  if (reading && ui.clicked(state.layout[reading.id],p)) return;
+  if (selectCard(g,p)) return;
   var box = state.layout.board;
   var pointer = g.input.primary.down ? g.input.primary : g.input.hover;
-  state.aim = target(box,pointer);
+  var held=g.input.primary.down && draggedCard(pointer);
+  if (held && ui.contains(state.layout[held.id],pointer.x,pointer.y)) {
+    hand.held+=dt;
+    if (hand.held>=310) hand.peek=held;
+  } else {
+    hand.held=0;
+    if (held) hand.drag=held;
+  }
+  state.aim=state.hand.drag ? table.pick(box,pointer.x,pointer.y) : target(box,pointer);
+  var dragged=draggedCard(p);
+  if (dragged) {
+    var drop=table.pick(box,p.x,p.y);
+    if (drop) {
+      state.hand.selected=dragged;
+      state.noticeTtl=0;
+      playCell(g,drop);
+    }
+    return;
+  }
   var cell = target(box,p);
-  if (cell) playerFire(g,cell);
+  if (cell) playCell(g,cell);
 }
 
 function render(g) {
@@ -2457,7 +2598,7 @@ function create() {
     canvasEl.style.height = '100%';
     canvasEl.style.touchAction = 'none';
     document.body.style.margin = '0';
-    document.body.style.background = '#aeeaff';
+    document.body.style.background = '#082D31';
     document.body.appendChild(canvasEl);
     return canvasEl;
   }
@@ -3152,19 +3293,19 @@ __registry["src/render/draw.js"] = function(module, exports, require){
  */
 
 var THEME = {
-  bg: '#AEEAFF',
-  panel: '#FFFFFF',
-  panelEdge: '#B5D8F3',
-  text: '#29345F',
-  sub: '#52658C',
-  accent: '#FF5165',
-  accentDeep: '#BA284F',
-  accentSoft: '#FFE4E9',
-  blue: '#1462B4',
-  ice: '#E9F6FF',
-  ok: '#10816F',
+  bg: '#072C33',
+  panel: '#FFF2D5',
+  panelEdge: '#B88542',
+  text: '#103537',
+  sub: '#46605B',
+  accent: '#CE452D',
+  accentDeep: '#A32E23',
+  accentSoft: '#F6D9B7',
+  blue: '#126263',
+  ice: '#D6E3CE',
+  ok: '#09665C',
   warn: '#FFB427',
-  danger: '#C33C50'
+  danger: '#A32E23'
 };
 
 function pathRoundRect(ctx, x, y, w, h, r) {
@@ -3282,7 +3423,7 @@ function interaction(input, r) {
 }
 
 function view(g) {
-  return { c: g.app.ctx2d, input: g.input, bounds: g.viewport.bounds, paints: Object.create(null) };
+  return { c: g.app.ctx2d, input: g.input, illustrations: g.illustrations, bounds: g.viewport.bounds, paints: Object.create(null) };
 }
 
 /* 缓存只随视口/场景重建；动效通过位置和透明度实现，不创建逐帧渐变。 */
@@ -3309,54 +3450,76 @@ function label(c, str, x, y, size, color, weight, align, outline, thickness) {
   c.fillText(String(str), x, y);
 }
 
-function panel(c, x, y, w, h, radius) {
-  var r = radius || 36;
-  fill(c, x, y + 13, w, h, r, 'rgba(45,93,160,0.13)');
-  fill(c, x, y + 7, w, h, r, '#A3C9ED');
-  fill(c, x, y, w, h, r, '#FFFFFF');
-  edge(c, x + 3, y + 3, w - 6, h - 6, r-3, '#E7F6FF', 5);
+var gold='#E8BC75', cream='#FFF1D1';
+
+function display(c,text,x,y,size,color,align) {
+  c.font='bold '+size+'px "STZhongsong", "Songti SC", "SimSun", Georgia, serif';
+  c.textAlign=align || 'center';
+  c.textBaseline='middle';
+  c.fillStyle=color;
+  c.fillText(text,x,y);
 }
 
-var RED = ['#FF917E','#FF5C6C','#F63660'];
-var BLUE = ['#60C3FF','#318AFF','#3067E1'];
-var WHITE = ['#FFFFFF','#FFFFFF','#E4F4FF'];
-function button(v, r, text, kind, icon, locked) {
-  var c = v.c;
-  var primary = kind === 'main';
-  var blue = kind === 'blue';
-  var raised = primary || blue;
-  var state = locked ? 0 : interaction(v.input, r);
-  var x = r.x, w = r.w, h = r.h;
-  var radius = h * .5;
-  var depth = raised ? 11 : 7;
-  var y = r.y + (state === 2 ? depth - 1 : state === 1 ? -3 : 0);
-  var color = raised ? '#FFF' : (kind === 'off' ? '#68789A' : '#28578F');
-  var bg = gradient(v, String(kind) + r.y, r.y, h, primary ? RED : blue ? BLUE : WHITE);
-  fill(c,x-2,r.y+depth+6,w+4,h+2,radius+2,'rgba(49,78,140,0.14)');
-  fill(c,x,r.y+depth,w,h,radius,primary ? '#C02152' : blue ? '#1559B8' : '#91BEE6');
-  fill(c,x,y,w,h,radius,bg);
-  edge(c,x,y,w,h,radius,primary ? '#C1214B' : blue ? '#186DC7' : '#7EB5E8', raised ? 4 : 3);
-  edge(c,x+5,y+5,w-10,h-10,radius-5,raised ? 'rgba(255,255,255,0.49)' : '#FFF',4);
-  if (raised) {
-    fill(c,x+h*.39,y+11,w-h*.78,h*.31,h*.2,'rgba(255,255,255,0.12)');
-    art.line(c,x+29,y+31,x+39,y+25,8,'rgba(255,255,255,0.8)');
-    art.disk(c,x+51,y+21,3,'#FFF');
+// 徽章两翼及短金线
+function wings(c,x,y,gap,size,color) {
+  for (var side=-1;side<=1;side+=2) {
+    c.save();
+    c.translate(x+side*gap,y);
+    c.scale(side*size,size);
+    for (var i=0;i<3;i++) {
+      var end=70-i*14;
+      art.polygon(c,0,i*12-14,1,[0,0,end,0,end-7,7,4,7],color || gold);
+    }
+    c.restore();
   }
-  var size = primary ? (h >= 110 ? 50 : 42) : blue ? 38 : (w < 215 ? 28 : w < 300 ? 30 : 34);
-  var center = x + w/2;
+}
+
+function panel(c,x,y,w,h) {
+  fill(c,x,y+9,w,h,25,'rgba(0,12,18,.45)');
+  fill(c,x,y+4,w,h,25,'#9A6637');
+  fill(c,x,y,w,h,25,T.panel);
+  edge(c,x+2,y+2,w-4,h-4,24,'#E9BB6B',3);
+  edge(c,x+9,y+9,w-18,h-18,17,'#B8874B',1.7);
+  for (var i=0;i<4;i++) {
+    var a=x+(i%2 ? w-16 : 16), b=y+(i<2 ? 16 : h-16);
+    art.spark(c,a,b,6,'#B78042');
+  }
+}
+
+var RED=['#E85B37','#C33D26','#A6261A'];
+var GREEN=['#226161','#124B4D','#0B3439'];
+var MUTED=['#506862','#304F4E'];
+function button(v,r,text,kind,icon,locked) {
+  var c=v.c, primary=kind==='main', off=kind==='off';
+  var state=locked ? 0 : interaction(v.input,r);
+  var x=r.x, w=r.w, h=r.h, mid=x+w/2;
+  var y=r.y+(state===2 ? 5 : state===1 ? -3 : 0);
+  var depth=state===2 ? 1 : 6;
+  var color=off ? '#CFD6C8' : cream;
+  var radius=!text ? h/2 : 15;
+  var paint=gradient(v,kind+r.y+'-'+h,r.y,h,primary ? RED : off ? MUTED : GREEN);
+  fill(c,x,y+depth+3,w,h,radius,'rgba(0,12,16,.38)');
+  fill(c,x,y+depth,w,h,radius,primary ? '#64201D' : '#091F24');
+  fill(c,x,y,w,h,radius,paint);
+  edge(c,x+1,y+1,w-2,h-2,radius,state ? '#FFF3BC' : off ? '#819588' : gold,primary ? 4 : 2.6);
   if (text) {
-    if (icon) center += size*.68;
-    var shade = primary ? '#C62B4F' : '#1D64C6';
-    if (raised) label(c,text,center,y+radius+5,size,shade);
-    label(c,text,center,y+radius+1,size,color,'bold','center',raised ? shade : null,raised ? 3 : 0);
-    if (icon) art.icon(c,icon,center - size*(text.length/2+.88),y+radius,size*.98,color);
-  } else if (icon) art.icon(c,icon,center,y+radius,42,color);
+    edge(c,x+7,y+7,w-14,h-14,radius-5,primary ? '#FFB06C' : '#518076',1.6);
+    var size=primary ? (h>=110 ? 51 : 43) : kind==='blue' ? 38 : w<215 ? 28 : w<300 ? 30 : 33;
+    var center=mid+(icon ? size*.64 : 0);
+    if (primary) {
+      display(c,text,center,y+h/2+4,size,'#821F17');
+      display(c,text,center,y+h/2,size,color);
+      art.spark(c,x+33,y+h/2,8,gold);
+      art.spark(c,x+w-33,y+h/2,8,gold);
+    } else label(c,text,center,y+h/2,size,color);
+    if (icon) art.icon(c,icon,center-size*(text.length/2+.87),y+h/2,size*.92,primary ? cream : gold);
+  } else if (icon) art.icon(c,icon,mid,y+h/2,42,off ? color : gold);
 }
 
 function modal(v, r, time) {
   var c = v.c, b = v.bounds;
   var t = Math.min(1, time / 175);
-  c.fillStyle = 'rgba(19,33,78,' + (t * .55).toFixed(3) + ')';
+  c.fillStyle = 'rgba(0,16,17,' + (t * .72).toFixed(3) + ')';
   c.fillRect(b.x, b.y, b.w, b.h);
   c.save();
   if (t < 1 && c.translate) c.translate(0, 36 * (1-t) * (1-t));
@@ -3364,10 +3527,8 @@ function modal(v, r, time) {
 }
 
 function heading(c, title, y) {
-  var side = title.length * 25 + 38;
-  art.spark(c,375-side,y,16,'#FFBC22','#EE941B');
-  art.spark(c,375+side,y,16,'#FFBC22','#EE941B');
-  label(c,title,375,y,48);
+  wings(c,375,y,title.length*24+19,.59,'#B58240');
+  display(c,title,375,y,48,T.text);
 }
 
 function formatTime(ms) {
@@ -3380,141 +3541,350 @@ function formatTime(ms) {
 module.exports = {
   rect: rect, contains: contains, clicked: clicked, action: action, interaction: interaction,
   view: view, gradient: gradient, label: label, panel: panel, button: button, modal: modal,
-  heading: heading, formatTime: formatTime
+  display: display, wings: wings, heading: heading, formatTime: formatTime
 };
 
 };
-__registry["src/render/sky.js"] = function(module, exports, require){
+__registry["src/render/duel.js"] = function(module, exports, require){
 'use strict';
 
-/* 远景延伸到视口边缘。所有云层和航迹都在设计坐标系中绘制。SPEC-R5.1 R5.4 */
-var draw = require("src/render/draw.js");
+var actors=require("src/render/aviators.js");
+var ui=require("src/render/ui.js");
+var draw=require("src/render/draw.js");
+var art=require("src/render/icons.js");
+var table=require("src/render/table.js");
+var fill=draw.fillRoundRect, edge=draw.strokeRoundRect;
+var cream='#FFEDC8', brass='#E3AE60', dark='#161820';
+
+function init(g,l) {
+  if (!g.aviators) g.aviators=[actors.create(g),actors.create(g)];
+  l.actors=g.aviators;
+  return l;
+}
+
+function room(v,l,s) {
+  var c=v.c, b=v.bounds, img=v.illustrations && v.illustrations.cabin;
+  var y=l.seat;
+  c.fillStyle='#062727';
+  c.fillRect(b.x,b.y,b.w,b.h);
+  if (img && c.drawImage) {
+    var h=img.height*.625;
+    var top=Math.min(b.y,y-b.w*.31);
+    c.drawImage(img,0,0,img.width,h,b.x,top,b.w,y-top+1);
+    c.drawImage(img,0,h,img.width,img.height-h,b.x,y,b.w,b.y+b.h-y);
+  }
+  c.fillStyle=ui.gradient(v,'shade',b.y,y-b.y,['rgba(8,5,12,.42)','rgba(15,6,8,.04)','rgba(3,23,23,.21)']);
+  c.fillRect(b.x,b.y,b.w,y-b.y);
+  for (var i=0;i<22;i++) {
+    var t=(i*.283+s.elapsed/6400)%1;
+    var x=b.x+((i*.618)%1)*b.w+12*Math.sin(t*6);
+    var a=y-(y-b.y)*t;
+    c.save();
+    c.globalAlpha=.66*Math.sin(t*Math.PI);
+    art.disk(c,x,a,1+i%3,'#FFEAA8');
+    c.restore();
+  }
+}
+
+function plate(c,x,y,w,fox,active,loss) {
+  var bright=fox ? '#FF9862' : '#6FF9E7';
+  var panel=fox ? '#66251B' : '#07525A';
+  var k=w/305;
+  c.save();
+  c.translate(x,y);
+  c.scale(k,k);
+  fill(c,-151,-23,302,58,14,'#1F1012');
+  fill(c,-151,-27,302,56,14,active ? panel : '#292326');
+  edge(c,-150,-26,300,54,13,active ? brass : '#936545',3);
+  if (active) {
+    fill(c,-69,-28,138,4,2,bright);
+    art.spark(c,-126,0,10,bright);
+  } else art.disk(c,-126,0,5,brass);
+  ui.display(c,fox ? '红狐' : '白兔',-78,1,29,cream);
+  art.line(c,-24,-14,-24,14,2,'#A8855C');
+  for (var j=0;j<3;j++) art.icon(c,'plane',12+49*j,0,34,j<3-loss ? bright : '#75524B');
+  c.restore();
+}
+
+function pilot(v,s,l,fox,aim,active) {
+  var c=v.c, idx=fox ? 1 : 0, tgt=l.actors[idx], ms=s.elapsed;
+  var x=375+(fox ? 1 : -1)*l.distance;
+  var width=l.actorWidth, height=width*368/336;
+  var shot=fox ? s.lastPlayer : s.lastAi;
+  var shock=shot && shot.state!=='miss' ? Math.max(0,1-(1600-shot.ttl)/420) : 0;
+  var tick=Math.floor((ms+idx*53)/(aim || shock ? 50 : 106));
+  var key=(aim ? Math.round(aim.x*3)+','+Math.round(aim.y*3) : '-')+':'+tick;
+  var fallback=v.illustrations && v.illustrations.duel;
+  var seat=l.seat;
+  var left=x-width/2, top=seat-height;
+  if (tgt && tgt.key!==key) {
+    actors.pose(tgt,fox,ms,aim,shock);
+    tgt.key=key;
+  }
+  c.save();
+  c.translate(x,seat);
+  c.scale(1,.14);
+  art.disk(c,0,0,width*.52,'rgba(15,6,12,.46)');
+  c.restore();
+  if (tgt) c.drawImage(tgt.canvas,left,top,width,height);
+  else if (fallback && c.drawImage) {
+    var sw=fallback.width/2;
+    c.drawImage(fallback,idx*sw,0,sw,fallback.height,left,top,width,height);
+  }
+  if (s.match) {
+    var data=fox ? s.match.enemy : s.match.player;
+    plate(c,x,seat+14,l.plate,fox,active,data.destroyed);
+  }
+  var tip=tgt ? tgt.tip : [fox ? 38 : 298,275];
+  return {x:left+tip[0]*width/336,y:top+tip[1]*height/368};
+}
+
+function stage(v,s,l,track,aim) {
+  room(v,l,s);
+  var a=pilot(v,s,l,false,aim,s.phase==='player');
+  var b=pilot(v,s,l,true,track && !track.fired && track.p,s.phase==='ai');
+  return track ? b : a;
+}
+
+// 指示笔光点只跟随已展示的候选位置，不提前显示最终选择。
+function pointer(c,b,tip,p,enemy,time) {
+  var end=table.center(b,p), dx=end.x-tip.x, dy=end.y-tip.y;
+  var tone=enemy ? '#FF5031' : '#64FEEB';
+  c.save();
+  c.globalAlpha=.2;
+  art.line(c,tip.x,tip.y,end.x,end.y,9,tone);
+  c.globalAlpha=.83;
+  art.line(c,tip.x,tip.y,end.x,end.y,2.6,tone);
+  for (var i=0;i<3;i++) {
+    var f=(i/3+time/860)%1;
+    art.disk(c,tip.x+dx*f,tip.y+dy*f,3,cream);
+  }
+  c.globalAlpha=.24;
+  art.disk(c,tip.x,tip.y,19,tone);
+  c.globalAlpha=1;
+  art.spark(c,tip.x,tip.y,12,cream);
+  c.restore();
+}
+
+function header(v,s,l,review,guard,track) {
+  var c=v.c, y=l.top+43, ai=s.phase==='ai';
+  var text=review ? '对局复盘' : s.over ? '对局结束' : track ? track.fired ? '红狐落子' : '红狐选点' :
+    ai ? '行动结算' : guard ? '部署护航' : '你的回合';
+  var r=review ? l.back : l.pause;
+  if (review) {
+    fill(c,r.x,r.y,r.w,r.h,16,dark);
+    ui.label(c,'返回结算',r.x+r.w/2,r.y+r.h/2,28,cream);
+  } else {
+    var px=r.x+r.w/2, py=r.y+r.h/2;
+    art.disk(c,px,py+3,34,'#28171A');
+    art.disk(c,px,py,34,brass);
+    art.disk(c,px,py,30,ui.interaction(v.input,r) ? '#30605D' : dark);
+    art.icon(c,'pause',px,py,32,cream);
+  }
+  c.save();
+  c.translate(375,y);
+  var k=l.wide ? 1.32 : .9;
+  c.scale(k,k);
+  fill(c,-113,-34,226,118,26,'rgba(26,12,13,.85)');
+  edge(c,-111,-32,222,114,24,brass,2);
+  ui.display(c,text,0,7,40,cream);
+  var msg=review ? '战局回顾' : guard || track ? '我方空域' : '敌方空域';
+  ui.label(c,msg,0,54,25,guard || track ? '#98EDDE' : '#FFB278');
+  if (ai) fill(c,-80,79,160*(1-s.aiTimer/s.aiDuration),5,2,brass);
+  c.restore();
+  var clockX=l.wide ? 375+l.distance : 375;
+  if (!l.wide) y+=117;
+  fill(c,clockX-63,y-22,126,45,22,'rgba(20,11,14,.84)');
+  ui.label(c,ui.formatTime(s.elapsed),clockX,y,27,cream);
+}
+
+function lobby(v,l,time,boost,fox) {
+  var s={elapsed:time};
+  var aim=boost ? {x:fox ? 1 : 8,y:4} : null;
+  room(v,l,s);
+  pilot(v,s,l,false,!fox && aim,true);
+  pilot(v,s,l,true,fox && aim,true);
+  var c=v.c, r=v.bounds;
+  c.fillStyle='#6B361C';
+  c.fillRect(r.x,l.seat-3,r.w,12);
+  c.fillStyle='#E8A054';
+  c.fillRect(r.x,l.seat-3,r.w,2);
+  c.fillStyle='#2B1718';
+  c.fillRect(r.x,l.seat+6,r.w,7);
+}
+
+module.exports={lobby:lobby,init:init,stage:stage,header:header,pointer:pointer};
+
+};
+__registry["src/render/card-view.js"] = function(module, exports, require){
+'use strict';
+
+/* 航空纪念章：每张牌同时用轮廓、文字和颜色识别。 */
 var ui = require("src/render/ui.js");
 var art = require("src/render/icons.js");
-var disk = art.disk;
-var fill = draw.fillRoundRect;
-var SKY = ['#459FFE','#66CAFF','#ACECFF','#FFECCD','#FFDBE2'];
-var SEA = ['#FFFDF6','#FFEEF2','#C8E5FF'];
-var RAY = ['rgba(255,255,255,0.05)','rgba(255,255,255,0.19)','rgba(255,255,255,0.02)'];
-var GLIDER = [-46,-16, 44,-20, -18,21, -15,2];
-var FOLD = [-15,2, 44,-20, -9,14, -18,21];
-var WING = [-9,8, 44,-20, 9,26];
+var draw = require("src/render/draw.js");
+var cards = require("src/scenes/cards.js").list;
+var fill=draw.fillRoundRect, edge=draw.strokeRoundRect;
+var ivory='#FFF3D6', gold='#E8BB71', ink='#10343A';
+var colors=['#087D78','#BD4833','#285B87','#75436A'];
+var SHIELD=[-26,-23,0,-34,26,-23,24,6,17,20,0,33,-17,20,-24,6];
+var ARROW=[0,-36,11,-20,5,-20,5,-8,-5,-8,-5,-20,-11,-20];
+var WING=[-32,-10,-10,-10,-10,12,-25,6];
 
-function cloud(c,x,y,s,paint) {
-  fill(c,x-98*s,y-20*s,196*s,40*s,20*s,paint);
-  disk(c,x-48*s,y-14*s,30*s,paint);
-  disk(c,x-6*s,y-30*s,46*s,paint);
-  disk(c,x+41*s,y-9*s,37*s,paint);
-  fill(c,x-125*s,y+8*s,100*s,12*s,6*s,paint);
-}
-
-function balloon(c,x,y,s,red) {
-  var color = red ? '#FF8279' : '#798AF7';
-  var band = red ? '#FFD04F' : '#FFC477';
-  var bottom = y+48*s;
-  art.line(c,x-15*s,y+23*s,x-7*s,bottom,3*s,'#AD7274');
-  art.line(c,x+15*s,y+23*s,x+7*s,bottom,3*s,'#AD7274');
-  fill(c,x-10*s,bottom,20*s,14*s,4*s,'#B66958');
-  fill(c,x-12*s,bottom-2*s,24*s,6*s,3*s,'#FFB341');
-  disk(c,x,y,35*s,color);
-  fill(c,x-20*s,y-35*s,40*s,70*s,20*s,'#FFF2CC');
-  fill(c,x-9*s,y-35*s,18*s,70*s,9*s,color);
-  fill(c,x-16*s,y+29*s,32*s,7*s,3*s,band);
-  disk(c,x-19*s,y-17*s,6*s,'rgba(255,255,255,0.8)');
-}
-
-function plane(c,x,y,s) {
-  for (var i=0; i < 29; i++) {
-    var t = i / 29;
-    var a = x + s * (-52 - t * 510);
-    var b = y + s * (Math.sin(t * 6.8+.3) * 63 - 32 * t);
-    disk(c,a,b,3.3*s,'rgba(255,255,255,0.9)');
-  }
-  art.polygon(c,x,y,s,GLIDER,'#FFF');
-  art.polygon(c,x,y,s,FOLD,'#89B8E6');
-  art.polygon(c,x,y,s,WING,'#E9F6FF');
-}
-
-function horizon(v) {
-  var c = v.c, b = v.bounds;
-  var bottom = b.y+b.h;
-  var sea = ui.gradient(v,'sea',744,bottom-744,SEA);
-  /* 大小错开的三道云海，横屏也延伸到视口两端。 */
-  var count = Math.ceil(b.w/420) + 1;
-  for (var i=-count; i<=count; i++) {
-    var x = 375 + i*210;
-    var y = 895 + 30*Math.cos(i*1.26);
-    disk(c,x,y-86,161+30*Math.sin(i*3.4),'#E3FAFF');
-  }
-  for (var h=-count; h<=count; h++) disk(c,463+h*210,855+30*Math.cos(h*1.26),147,'#FFF');
-  for (var j=-count; j<=count; j++) {
-    var px = 375 + j*210;
-    var py = 906 + 52*Math.cos(j*2.08);
-    disk(c,px,py,179,sea);
-    disk(c,px+94,py-92,62,sea);
-  }
-  c.fillStyle = sea;
-  c.fillRect(b.x,939,b.w,bottom-939);
-  for (var k=-count; k<=count; k++) {
-    disk(c,375+k*221,bottom+34+74*Math.cos(k*2.4),130,'#EDF8FF');
-    disk(c,360+k*221,bottom+72+74*Math.cos(k*2.4),134,'#FFFDF8');
-  }
-}
-
-function rays(v) {
-  var c = v.c;
-  var reach = Math.max(v.bounds.w*.62, v.bounds.h*.76);
-  c.fillStyle = ui.gradient(v,'rays',-240,970,RAY);
-  c.beginPath();
-  for (var i=0; i<22; i++) {
-    var a = i * 2*Math.PI/22;
-    c.moveTo(375,545);
-    c.lineTo(375+reach*Math.cos(a),545+reach*Math.sin(a));
-    c.lineTo(375+reach*Math.cos(a+.125),545+reach*Math.sin(a+.125));
-    c.closePath();
-  }
-  c.fill();
-}
-
-function environment(v, time) {
-  var c = v.c, b = v.bounds;
-  c.fillStyle = ui.gradient(v,'sky',Math.min(-72,b.y),1220,SKY);
-  c.fillRect(b.x,b.y,b.w,b.h);
-  rays(v);
-  var drift = Math.sin(time/4600)*22;
-  cloud(c,25+drift,136,1.25,'#CEF1FF');
-  cloud(c,712-drift,323,1.2,'#E4F9FF');
-  cloud(c,61-drift,518,1.48,'#F6FDFF');
-  cloud(c,705+drift,631,1.04,'#FFF');
-  cloud(c,634+drift,27,.63,'#B9ECFF');
-  if (b.x < -60) {
-    for (var i=0; i < -b.x/880; i++) {
-      var offset = i*880;
-      cloud(c,-342-offset-drift,348,1.54,'#D7F6FF');
-      cloud(c,-675-offset+drift,80,1.18,'#C5F1FF');
-      cloud(c,-706-offset+drift,647,.92,'#FFF');
-      cloud(c,1108+offset+drift,510,1.9,'#E5FCFF');
-      cloud(c,1370+offset-drift,166,1.47,'#D3F1FF');
-      balloon(c,-167-offset+drift,435+drift*.5,1.55,true);
-      balloon(c,1240+offset-drift,215+drift*.5,1.12,false);
-      plane(c,1020+offset+drift,326,1.12);
-      plane(c,-408-offset+drift,580,.97);
+function emblem(c,id,x,y,k,color) {
+  function line(a,b,u,v,w,col) { art.line(c,a,b,u,v,w,col || ivory); }
+  function disk(a,b,r,col) { art.disk(c,a,b,r,col); }
+  c.save();
+  c.translate(x,y);
+  c.scale(k,k);
+  if (id==='shield') {
+    art.polygon(c,0,0,1,SHIELD,ivory);
+    art.polygon(c,0,0,.8,SHIELD,color);
+    art.star(c,0,-3,15);
+  } else if (id==='cross') {
+    for (var i=0; i<4; i++) {
+      art.polygon(c,0,0,1,ARROW,ivory);
+      c.rotate(Math.PI/2);
     }
+    disk(0,0,7,gold);
+  } else if (id==='scan') {
+    line(7,7,26,26,12);
+    line(13,13,24,24,6,gold);
+    disk(-6,-6,25,ivory);
+    disk(-6,-6,20,color);
+    art.spark(c,-6,-6,14,gold);
+    line(-18,-13,-14,-17,3);
+  } else {
+    for (var j=0;j<2;j++) {
+      art.polygon(c,0,0,1,WING,gold);
+      line(-22,11,-14,14,3,gold);
+      c.scale(-1,1);
+    }
+    disk(0,-13,17,ivory);
+    disk(0,-13,10,color);
+    fill(c,-21,-9,42,34,6,ivory);
+    disk(0,4,6,color);
+    line(0,6,0,14,5,color);
   }
-  horizon(v);
+  c.restore();
 }
 
-var GEMS = [[88,101,11],[565,62,17],[708,231,12],[61,343,20],[658,404,26],[58,684,17],[669,715,12],[593,664,19],[131,293,9],[720,528,10]];
-function glints(c,time) {
-  for (var i=0; i<GEMS.length; i++) {
-    var p=GEMS[i];
-    var r=p[2]*(.92+.16*Math.sin(time/480+i));
-    art.spark(c,p[0],p[1],r,i%3 === 0 ? '#FFF' : '#FFD451','#FFF');
-    if (i%4 === 0) art.disk(c,p[0]+r,p[1]-r,3.5,'#FFF');
+// 图集顺序与 cards.list 一致。原图加载期间用绘制的徽章兜底。
+function portrait(v,i,x,y,w,h,used) {
+  var c=v.c, atlas=v.illustrations && v.illustrations.cards;
+  var tone=used ? '#435859' : colors[i];
+  fill(c,x,y,w,h,9,tone);
+  c.save();
+  if (used) c.globalAlpha=.35;
+  if (atlas && c.drawImage && atlas.width && atlas.height) {
+    var sw=atlas.width/2, sh=atlas.height/2;
+    // 避开拼图交界处的相邻色带。
+    if (c.clip) {
+      draw.pathRoundRect(c,x,y,w,h,9);
+      c.clip();
+    }
+    c.drawImage(atlas,i%2*sw+1,Math.floor(i/2)*sh+1,sw-2,sh-2,x,y,w,h);
+  } else {
+    emblem(c,cards[i].id,x+w/2,y+h/2,h/100,tone);
+  }
+  c.restore();
+  edge(c,x,y,w,h,9,used ? '#607878' : gold,2);
+}
+
+var numbers=['I','II','III','IV'];
+function hand(v,s) {
+  var c=v.c, h=s.hand;
+  for (var i=0;i<cards.length;i++) {
+    var card=cards[i], r=s.layout[card.id], used=h.used[card.id];
+    var active=(h.peek || h.drag || h.selected)===card;
+    var hover=!used && !s.modal && s.phase==='player' && ui.interaction(v.input,r);
+    var zoom=r.w/164;
+    var w=164, height=r.h/zoom, mid=w/2, tone=used ? '#395656' : colors[i];
+    var dealt=Math.max(0,1-(s.elapsed-i*45)/300);
+    var lift=active ? 8 : hover ? 5 : 0;
+    c.save();
+    if (s.phase==='ai') c.globalAlpha=.65;
+    c.translate(r.x+r.w/2,r.y+r.h/2-lift+Math.min(1,dealt)*Math.min(1,dealt)*36);
+    c.scale(zoom,zoom);
+    c.rotate(active ? 0 : (i-1.5)*.032);
+    c.translate(-mid,-height/2);
+    fill(c,0,7,w,height,14,'rgba(0,11,14,.65)');
+    if (active) {
+      edge(c,-2,-2,w+4,height+4,16,'#FEC651',6);
+      edge(c,-6,-6,w+12,height+12,20,'rgba(255,204,97,.29)',4);
+    }
+    fill(c,0,0,w,height,14,used ? '#536461' : '#E4B059');
+    fill(c,3,3,w-6,height-6,12,used ? '#203B3B' : ivory);
+    edge(c,7,7,w-14,height-14,9,used ? '#6B7F79' : '#B58644',1.7);
+    var ph=Math.min(108,height-87);
+    portrait(v,i,9,9,w-18,ph,used);
+    if (active && !used && c.clip) {
+      // 选中的金箔反光只扫过画面，不降低文字对比度。
+      var sweep=(s.elapsed%2200)/720;
+      if (sweep<1) {
+        c.save();
+        draw.pathRoundRect(c,9,9,w-18,ph,9);
+        c.clip();
+        var dx=-48+sweep*(w+108);
+        art.polygon(c,dx,9,1,[0,0,26,0,-9,ph,-35,ph],'rgba(255,255,225,.32)');
+        art.polygon(c,dx+35,9,1,[0,0,7,0,-28,ph,-35,ph],'rgba(255,255,225,.24)');
+        c.restore();
+      }
+    }
+    var line=9+ph;
+    // 牌序压印放在画框下沿，避免遮挡兔子面部。
+    if (height>=204) {
+      art.disk(c,mid,line,17,gold);
+      art.disk(c,mid,line,14,tone);
+      ui.display(c,numbers[i],mid,line,17,ivory);
+      art.line(c,20,line+12,mid-23,line+12,1.5,gold);
+      art.line(c,mid+23,line+12,w-20,line+12,1.5,gold);
+    }
+    if (height<204) {
+      art.disk(c,19,19,17,gold);
+      art.disk(c,19,19,15,tone);
+      ui.display(c,numbers[i],19,19,17,ivory);
+    }
+    var ty=height>=204 ? line+18+(height-line-58)/2 : line+(height-line-42)/2;
+    ui.display(c,card.name,mid,ty,height<204 ? 28 : 32,used ? '#ADBEB3' : ink);
+    art.spark(c,26,ty,5,used ? '#708784' : gold);
+    art.spark(c,w-26,ty,5,used ? '#708784' : gold);
+    fill(c,11,height-42,w-22,32,7,tone);
+    ui.label(c,used ? '已使用' : active && !h.drag && !h.peek ? '点击取消' : card.effect,mid,height-26,22,used ? '#B7C5B9' : ivory);
+    c.restore();
   }
 }
 
-module.exports = { environment: environment, glints: glints, balloon: balloon };
+// 长按只查看，不改变已选的道具。图鉴浮在棋盘上方，手指不会遮住说明。
+function inspect(v,s) {
+  var c=v.c, h=s.hand, i=cards.indexOf(h.peek);
+  if (i<0) return;
+  var t=Math.min(1,(h.held-310)/130);
+  var y=s.layout.board.y+(s.layout.board.row || s.layout.board.cell)*5;
+  var bounds=v.bounds;
+  c.save();
+  c.fillStyle='rgba(3,22,25,.60)';
+  c.fillRect(bounds.x,bounds.y,bounds.w,bounds.h);
+  c.translate(375,y+25*(1-t));
+  var scale=.91+.09*(1-Math.pow(1-t,3));
+  c.scale(scale,scale);
+  ui.panel(c,-268,-318,536,636);
+  var tone=colors[i];
+  portrait(v,i,-245,-295,490,326,false);
+  art.disk(c,0,31,37,gold);
+  art.disk(c,0,31,33,tone);
+  emblem(c,h.peek.id,0,31,.73,tone);
+  ui.wings(c,0,112,82,.83,'#B6803B');
+  ui.display(c,h.peek.name,0,112,56,ink);
+  var lines=h.peek.hint.split(' · ');
+  ui.label(c,lines[0],0,169,29,tone);
+  ui.label(c,lines[1],0,213,28,ink);
+  fill(c,-219,247,438,46,10,tone);
+  ui.label(c,'拖到棋盘使用  ·  松手收起',0,271,24,ivory);
+  c.restore();
+}
+
+module.exports = { hand:hand, inspect:inspect, emblem:emblem, portrait:portrait };
 
 };
 __registry["src/render/icons.js"] = function(module, exports, require){
@@ -3628,7 +3998,7 @@ function icon(c, name, x, y, size, color) {
     bar(5,-8,5,-5,1.8);
     bar(5,-5,8,-5,1.8);
   } else if (name === 'book') {
-    polygon(c, x, y, k, BOOK, '#E0F4FF', fg, 1.8*k);
+    polygon(c, x, y, k, BOOK, '#154849', fg, 1.8*k);
     bar(0,-5,0,7,1.8);
     bar(-6,-3,-3,-2,1.4);
     bar(3,-2,6,-3,1.4);
@@ -3719,7 +4089,7 @@ function vibrate(g, kind) {
 function toast(c, text, y, ttl) {
   if (ttl <= 0) return;
   c.globalAlpha = Math.min(1, ttl/170);
-  fill(c,249,y-31,252,62,31,'#2D3D6D');
+  fill(c,249,y-31,252,62,31,'#145554');
   ui.label(c,text,375,y,26,'#FFF');
   c.globalAlpha = 1;
 }
@@ -3736,6 +4106,8 @@ var board = require("src/render/board.js");
 var draw = require("src/render/draw.js");
 var art = require("src/render/icons.js");
 var model = require("src/scenes/airplane-model.js");
+var cards = require("src/scenes/cards.js").list;
+var stamps = require("src/render/card-view.js");
 var T = draw.THEME;
 var NOSE = model.index(2,0);
 var SHAPE = model.shape(2,0,1);
@@ -3746,7 +4118,8 @@ var CUES = ['tap','destroy','hit','miss'];
 
 function layout(l) {
   l.panel = ui.rect(48,150,654,1034);
-  l.close = ui.rect(113,1034,524,100);
+  l.close = ui.rect(386,1034,253,100);
+  l.guideTab = ui.rect(111,1034,253,100);
   l.dismiss = ui.rect(598,169,88,88);
   l.practice = GRID;
 }
@@ -3769,7 +4142,11 @@ function update(s,l,dt,g,p) {
     g.audio.cue('tap');
     return true;
   }
-  if (ui.clicked(GRID,p)) {
+  if (ui.clicked(l.guideTab,p)) {
+    s.showCards=!s.showCards;
+    g.audio.cue('tap');
+    g.input.reset();
+  } else if (!s.showCards && ui.clicked(GRID,p)) {
     s.selected = index(p.x,p.y);
     s.status = s.selected === NOSE ? 1 : SHAPE.indexOf(s.selected) !== -1 ? 2 : 3;
     s.ttl = 1800;
@@ -3791,7 +4168,7 @@ function demo(v,s) {
     if (s.status === 1 && occupied) status = 'k';
     if (s.status === 2 && s.selected === i) status = 'h';
     if (s.status === 3 && s.selected === i) status = 'm';
-    board.drawCell(c,x,y,CELL,status,i === NOSE);
+    board.drawCell(c,x,y,CELL,status,i === NOSE,null,true);
     if (hovered === i) draw.strokeRoundRect(c,x+2,y+2,CELL-4,CELL-4,12,T.text,4);
   }
   art.line(c,427,363,473,363,4,T.blue);
@@ -3809,17 +4186,31 @@ function rule(c,y,n,txt) {
 function render(v,l,s) {
   var c = v.c;
   ui.modal(v,l.panel,s.time);
-  ui.heading(c,'玩法说明',223);
+  ui.heading(c,s.showCards ? '道具卡' : '玩法说明',223);
   art.icon(c,'close',642,213,35,ui.interaction(v.input,l.dismiss) ? T.accentDeep : T.sub);
+  ui.button(v,l.guideTab,s.showCards ? '基础玩法' : '道具卡','light');
+  ui.button(v,l.close,'知道了','main');
+  if (s.showCards) {
+    ui.label(c,'每张限用一次。长按看牌，点选或拖到棋盘使用',375,297,24,T.sub);
+    for (var i=0;i<cards.length;i++) {
+      var y=400+i*158;
+      draw.fillRoundRect(c,78,y-65,594,130,18,'#103D41');
+      stamps.portrait(v,i,90,y-50,150,100,false);
+      ui.label(c,cards[i].name,257,y-24,30,'#EBC17D','bold','left');
+      ui.label(c,cards[i].hint,257,y+23,22,'#FFF3D9','normal','left');
+    }
+    ui.label(c,'护航和侦察不占开火机会，十字只算一次开火',375,972,24,T.sub);
+    c.restore();
+    return;
+  }
   ui.label(c,'每架飞机占 10 格，可以朝向上、下、左、右',375,286,25,T.sub,'normal');
   demo(v,s);
   draw.fillRoundRect(c,104,672,542,70,30,s.status === 1 ? T.accentSoft : T.ice);
   ui.label(c,HINT[s.status],375,707,27,s.status === 1 ? T.accentDeep : T.blue);
   rule(c,798,1,'双方各有 3 架飞机，你先行动。');
-  rule(c,860,2,'轮流点一格，无论是否命中都换手。');
+  rule(c,860,2,'通常轮流开火，也能用道具改变战局。');
   rule(c,922,3,'先击落对方全部 3 架飞机就赢了。');
   ui.label(c,'按住滑动选格，松手开火，移出棋盘取消',375,985,25,T.sub);
-  ui.button(v,l.close,'知道了','main');
   c.restore();
 }
 
@@ -3938,6 +4329,7 @@ function newBoard() {
     nose: new Uint8Array(TOTAL),
     shots: new Uint8Array(TOTAL),
     planes: [],
+    shield: -1, retry: -1,
     destroyed: 0
   };
 }
@@ -3997,24 +4389,32 @@ function createBoard(rng) {
 }
 
 /**
- * 开火：0 未中 / 2 击中 / 3 击落（整机 10 格一并标记）。
+ * 开火：0 未开火 / 1 未中 / 2 击中 / 3 击落（整机 10 格一并标记）。
  * @returns {{ok:boolean, state?:string, plane?:number, reason?:string}}
  */
 function fire(board, x, y) {
   if (x < 0 || x >= SIZE || y < 0 || y >= SIZE) return { ok: false, reason: 'bounds' };
   var i = index(x, y);
-  if (board.shots[i]) return { ok: false, reason: 'shot' };
+  if (board.shots[i] && board.retry !== i) return { ok: false, reason: 'shot' };
+  var guarded = board.shield === i;
+  if (guarded) board.shield = -1;
+  if (board.retry === i) board.retry = -1;
+  // 受保护的机头首次只记作击中，之后仍是合法目标。
+  if (guarded && board.nose[i]) board.retry = i;
   var owner = board.grid[i];
   if (!owner) {
     board.shots[i] = 1;
     return { ok: true, state: 'miss' };
   }
   var plane = board.planes[owner - 1];
-  if (!board.nose[i]) {
+  if (!board.nose[i] || guarded) {
     board.shots[i] = 2;
     return { ok: true, state: 'hit', plane: owner - 1 };
   }
-  for (var k = 0; k < plane.cells.length; k++) board.shots[plane.cells[k]] = 3;
+  for (var k = 0; k < plane.cells.length; k++) {
+    if (board.shield === plane.cells[k]) board.shield = -1;
+    board.shots[plane.cells[k]] = 3;
+  }
   plane.alive = false;
   board.destroyed += 1;
   return { ok: true, state: 'destroy', plane: owner - 1 };
@@ -4030,9 +4430,9 @@ function addNeighbor(cand, seen, board, x, y) {
 
 /**
  * AI 选点：优先补刀已击中格的四邻，否则在未打过的格里随机。
- * 只读自己的 shots，不偷看对方棋盘。
+ * 仅使用已公开的射击记录和可重试标记。
  */
-function aiPick(board, rng) {
+function aiCandidates(board) {
   var cand = [];
   var seen = {};
   var i;
@@ -4045,13 +4445,29 @@ function aiPick(board, rng) {
     addNeighbor(cand, seen, board, x, y + 1);
     addNeighbor(cand, seen, board, x, y - 1);
   }
-  if (cand.length) return cand[Math.floor(rng() * cand.length)];
+  if (cand.length) return cand;
   var pool = [];
   for (i = 0; i < TOTAL; i++) {
-    if (board.shots[i] === 0) pool.push(i);
+    if (board.shots[i] === 0 || board.retry === i) pool.push(i);
   }
-  if (!pool.length) return -1;
-  return pool[Math.floor(rng() * pool.length)];
+  return pool;
+}
+
+// 镜头只展示真实可选点。只抽一次随机数，暂停和渲染不影响局势。
+function aiPlan(board,rng) {
+  var pool=aiCandidates(board);
+  if (!pool.length) return null;
+  var n=pool.length, key=Math.floor(rng()*n);
+  var path=[];
+  if (n>2) path.push(pool[(key+Math.floor(n*.37))%n]);
+  if (n>1) path.push(pool[(key+Math.floor(n*.67))%n]);
+  path.push(pool[key]);
+  return { path:path, index:pool[key], fired:false };
+}
+
+function aiPick(board,rng) {
+  var plan=aiPlan(board,rng);
+  return plan ? plan.index : -1;
 }
 
 function createMatch(seed) {
@@ -4069,6 +4485,7 @@ module.exports = {
   createBoard: createBoard,
   fire: fire,
   aiPick: aiPick,
+  aiPlan: aiPlan,
   createMatch: createMatch
 };
 
@@ -4098,6 +4515,12 @@ var CELL = {
   d: ['#CFD5E4','#B1BBD2']
 };
 
+var PAPER = {
+  u:['#9CBFB1','#638F84'], m:['#E5E2CF','#E5E2CF'],
+  h:['#FFC259','#CD8118'], k:['#D84D39','#9D3428'],
+  p:['#4C98A7','#24596A'], n:['#155677','#113F58'], d:['#BFC1B6','#999D92']
+};
+
 function stateOf(board,i,own,reveal) {
   var shot = board.shots[i];
   if (shot === 3) return own ? 'd' : 'k';
@@ -4110,16 +4533,22 @@ function stateOf(board,i,own,reveal) {
   return 'u';
 }
 
-function drawCell(c,x,y,s,state,nose,fleet) {
-  var palette = fleet || CELL[state];
+function drawCell(c,x,y,s,state,nose,fleet,paper) {
+  var palette = fleet || (paper ? PAPER : CELL)[state];
   var tight = state === 'p' || state === 'k' || state === 'n' || state === 'd';
   var gap = s * (tight ? .02 : .043);
   var w = s - gap * 2;
   var depth = s < 28 || state === 'm' ? 0 : s*.066;
-  var radius = s*(tight ? .13 : .19);
+  var radius = s*(paper ? .09 : tight ? .13 : .19);
   var cx = x+s/2, cy = y+(s-depth)/2;
   if (depth) fill(c,x+gap,y+gap,w,w,radius,palette[1]);
   fill(c,x+gap,y+gap,w,w-depth,radius,fleet && state === 'n' ? palette[1] : palette[0]);
+  if (paper && state==='u' && s>36) {
+    c.fillStyle='rgba(255,255,225,.26)';
+    c.fillRect(x+gap+3,y+gap+1,w-6,2);
+    c.fillStyle='rgba(22,81,75,.24)';
+    c.fillRect(cx-1.6,cy-1.6,3.2,3.2);
+  }
   if (state === 'm') {
     art.disk(c,cx,cy,s*.12,'#8195B5');
   } else if (state === 'h') {
@@ -4135,11 +4564,11 @@ function drawCell(c,x,y,s,state,nose,fleet) {
   }
 }
 
-function drawBoard(c,x,y,cell,board,own,reveal) {
+function drawBoard(c,x,y,cell,board,own,reveal,paper) {
   for (var i=0; i<SIZE*SIZE; i++) {
     var type = stateOf(board,i,own,reveal);
     var fleet = own && (type === 'p' || type === 'n') ? FLEET[board.grid[i]-1] : null;
-    drawCell(c,x+i%SIZE*cell,y+Math.floor(i/SIZE)*cell,cell,type,type === 'k' && board.nose[i],fleet);
+    drawCell(c,x+i%SIZE*cell,y+Math.floor(i/SIZE)*cell,cell,type,type === 'k' && board.nose[i],fleet,paper);
   }
 }
 
@@ -4168,7 +4597,7 @@ function paint(c,box,board,own,reveal,revision) {
         var k = cache.canvas.width / width;
         cache.ctx.setTransform(k,0,0,k,0,0);
         cache.ctx.clearRect(0,0,width,width);
-        drawBoard(cache.ctx,0,0,box.cell,board,own,reveal);
+        drawBoard(cache.ctx,0,0,box.cell,board,own,reveal,box.paper);
         cache.revision = revision;
         cache.reveal = reveal;
       }
@@ -4178,7 +4607,7 @@ function paint(c,box,board,own,reveal,revision) {
       box.cache = null;
     }
   }
-  drawBoard(c,box.x,box.y,box.cell,board,own,reveal);
+  drawBoard(c,box.x,box.y,box.cell,board,own,reveal,box.paper);
 }
 
 function cellAt(box,x,y) {
@@ -4193,12 +4622,13 @@ function coord(p) {
 }
 
 function axes(c,b,aim) {
+  var fg=b.paper ? '#35595A' : T.sub;
   for (var i=0; i<SIZE; i++) {
     var x = b.x+(i+.5)*b.cell, y = b.y+(i+.5)*b.cell;
     var col = aim && aim.x === i;
     var row = aim && aim.y === i;
-    ui.label(c,String.fromCharCode(65+i),x,b.y-19,col ? 29 : 24,col ? T.accentDeep : T.sub);
-    ui.label(c,i+1,b.x-24,y,row ? 28 : 23,row ? T.accentDeep : T.sub);
+    ui.label(c,String.fromCharCode(65+i),x,b.y-19,col ? 29 : 24,col ? T.accentDeep : fg);
+    ui.label(c,i+1,b.x-24,y,row ? 28 : 23,row ? T.accentDeep : fg);
   }
 }
 
@@ -4271,13 +4701,24 @@ var DIRECTIONS = ['向左','向上','向右','向下'];
 function layout(g) {
   var vp = g.viewport;
   var room = 1334-vp.safeTop-vp.safeBottom;
+  if (vp.bounds.w>=1700 && vp.safeBottom<110 && vp.safeTop<160) {
+    var top=vp.safeTop+(room-1100)/2;
+    return {
+      wide:true, top:top,
+      back:r(-448,top,86,86), board:{x:-421,y:top+234,cell:82,paper:true},
+      slots:[r(516,288,625,164),r(516,476,625,164),r(516,664,625,164)],
+      rotate:r(516,877,143,89), remove:r(677,877,143,89),
+      random:r(838,877,143,89), clear:r(999,877,143,89),
+      confirm:r(516,1010,625,112)
+    };
+  }
   var cell = Math.min(64,Math.floor((room-614)/10));
   var y = Math.round(vp.safeTop+(room-cell*10-586)/2);
   var deck = y+cell*10+248;
   return {
     top: y,
     back: r(32,y,88,88),
-    board: { x: 395-5*cell, y: y+202, cell: cell },
+    board: { x: 395-5*cell, y: y+202, cell: cell, paper:true },
     slots: [r(28,deck,218,102),r(266,deck,218,102),r(504,deck,218,102)],
     rotate: r(28,deck+128,158,88), remove: r(206,deck+128,158,88),
     random: r(386,deck+128,158,88), clear: r(564,deck+128,158,88),
@@ -4288,10 +4729,12 @@ function layout(g) {
 function header(v,s,l) {
   var c=v.c, y=l.top+44;
   ui.button(v,l.back,'','light','back');
-  label(c,'手动布阵',375,y+4,50,'#2052A1','bold','center','#2052A1',12);
-  label(c,'手动布阵',375,y,50,'#FFF','bold','center','#2052A1',10);
-  fill(c,551,y-30,171,60,30,'rgba(27,81,154,0.74)');
-  label(c,'已放 '+s.count+' / 3',637,y,27,'#FFF');
+  c.save();
+  if (l.wide) c.translate(-410,0);
+  ui.wings(c,375,y,116,.55);
+  ui.display(c,'手动布阵',375,y,49,'#FFF1D2');
+  label(c,'已放 '+s.count+' / 3',637,y,27,'#F2CE88');
+  c.restore();
 }
 
 function hint(v,s,l) {
@@ -4302,7 +4745,7 @@ function hint(v,s,l) {
   label(c,(i+1)+' 号机  ·  '+DIRECTIONS[s.dirs[i]],160,y,25,color[1]);
   var msg='点格子放机头，按住可预览';
   var fg=T.sub;
-  if (s.poses[s.selected]) msg = '可拖动飞机，或点下方旋转';
+  if (s.poses[s.selected]) msg = '可拖动飞机，或点旋转调整';
   if (p && p.pose) {
     msg = p.reason || (board.coord(p.pose)+'  ·  '+(v.input.primary.down ? '松手放置' : '点击放置'));
     fg = p.reason ? T.accentDeep : T.ok;
@@ -4333,7 +4776,7 @@ function grid(v,s,b) {
     var col = i%10, row = Math.floor(i/10);
     var x=b.x+col*size, y=b.y+row*size;
     var slot = s.owners[i]-1;
-    if (slot<0) board.drawCell(c,x,y,size,'u');
+    if (slot<0) board.drawCell(c,x,y,size,'u',false,null,true);
     else {
       var nose = s.poses[slot].x===col && s.poses[slot].y===row;
       if (moving && slot===selected && v.input.primary.down) c.globalAlpha = .26;
@@ -4358,11 +4801,26 @@ function slot(v,s,i) {
   var colors = FLEET[i];
   var x = box.x, y = box.y;
   var action = ui.interaction(v.input,box);
-  fill(c,x,y+6,box.w,box.h,27,active ? colors[1] : '#AACBE8');
+  fill(c,x,y+6,box.w,box.h,14,active ? colors[1] : '#061F22');
   y += action===2 ? 4 : action===1 ? -2 : 0;
-  fill(c,x,y,box.w,box.h,27,active ? colors[2] : '#FFF');
-  edge(c,x,y,box.w,box.h,27,active ? colors[1] : '#BDDDF7',active ? 4 : 2);
+  fill(c,x,y,box.w,box.h,14,active ? '#FFE0A2' : '#FFF2D5');
+  edge(c,x,y,box.w,box.h,14,active ? '#F4B340' : '#B58952',active ? 4 : 2);
   var pose=s.poses[i], dir=s.dirs[i], offsets=s.offsets[dir];
+  var wide=s.layout.wide;
+  if (wide) {
+    var atlas=v.illustrations && v.illustrations.fleet;
+    if (atlas && c.drawImage) {
+      var sw=atlas.width/3;
+      c.drawImage(atlas,i*sw+1,1,sw-2,atlas.height-2,x+11,y+10,144,144);
+    }
+    art.line(c,x+405,y+20,x+405,y+144,2,'#C79A5E');
+    ui.display(c,(i+1)+' 号机',x+276,y+55,37,colors[1]);
+    label(c,pose ? board.coord(pose)+' · '+DIRECTIONS[dir] : '待放置',x+276,y+109,29,T.sub);
+    c.save();
+    c.translate(x+432,y+7);
+    c.scale(1.46,1.46);
+    x=y=0;
+  }
   var ox=x+52+(dir===2 ? 21 : dir===0 ? -21 : 0);
   var oy=y+51+(dir===3 ? 21 : dir===1 ? -21 : 0);
   for (var j=0;j<offsets.length;j++) {
@@ -4370,6 +4828,7 @@ function slot(v,s,i) {
     fill(c,px-6,py-6,12,12,3,j===0 ? colors[1] : colors[0]);
     if (!j) art.disk(c,px,py,3,'#FFF');
   }
+  if (wide) { c.restore(); return; }
   label(c,(i+1)+' 号机',x+147,y+34,27,colors[1]);
   label(c,pose ? board.coord(pose) : '待放置',x+147,y+70,24,T.sub,'normal');
 }
@@ -4378,8 +4837,18 @@ function render(s) {
   var v=s.view, c=v.c, l=s.layout, b=l.board;
   sky.environment(v,s.time);
   header(v,s,l);
-  ui.panel(c,26,l.top+110,698,110+10*b.cell,40);
-  hint(v,s,l);
+  if (l.wide) {
+    ui.panel(c,-485,l.top+116,900,975);
+    c.save();
+    c.translate(-410,16);
+    hint(v,s,l);
+    c.restore();
+    ui.wings(c,828,202,131,.85);
+    ui.display(c,'出战机群',828,202,52,'#FFF2CF');
+  } else {
+    ui.panel(c,26,l.top+110,698,110+10*b.cell);
+    hint(v,s,l);
+  }
   grid(v,s,b);
   for (var i=0; i<3; i++) slot(v,s,i);
   ui.button(v,l.rotate,'旋转','light');
@@ -4389,169 +4858,540 @@ function render(s) {
   if (s.count===3) {
     ui.button(v,l.confirm,'确认出战','main','play');
   } else {
-    var a=l.confirm;
-    fill(c,a.x,a.y+6,a.w,a.h,48,'#A5B9D3');
-    fill(c,a.x,a.y,a.w,a.h,48,'#E9F3FD');
-    edge(c,a.x,a.y,a.w,a.h,48,'#A5B9D3',3);
-    label(c,'还需放置 '+(3-s.count)+' 架飞机',375,a.y+48,32,T.sub);
+    ui.button(v,l.confirm,'还需放置 '+(3-s.count)+' 架飞机','off',null,true);
   }
 }
 
 module.exports = { layout: layout, render: render };
 
 };
+__registry["src/render/table.js"] = function(module, exports, require){
+'use strict';
+
+/* 倾斜棋盘的中心投影。棋格、航标和输入使用相同的消失点及逆变换。 */
+var art=require("src/render/icons.js");
+var ui=require("src/render/ui.js");
+var draw=require("src/render/draw.js");
+var board=require("src/render/board.js");
+var N=board.SIZE;
+var FAR=.85;
+var ink='#183F40', brass='#D0A260', cream='#FFF3D3', red='#CF3823';
+
+function project(b,x,y) {
+  var far=b.far || FAR;
+  var scale=far/(1-(1-far)*y/N);
+  return { x:b.x+b.cell*(5+(x-5)*scale), y:b.y+(b.row || b.cell)*y*scale };
+}
+
+function pick(b,x,y) {
+  var far=b.far || FAR;
+  var dy=(y-b.y)/(b.row || b.cell);
+  var scale=far+(1-far)*dy/N;
+  var row=Math.floor(dy/scale);
+  var col=Math.floor(5+((x-b.x)/b.cell-5)/scale);
+  if (dy<0 || dy>=N || col<0 || col>=N) return null;
+  return {x:col,y:row};
+}
+
+function center(b,p) {
+  return project(b,p.x+.5,p.y+.5);
+}
+
+function quad(c,b,x,y,w,h,offset,color) {
+  var a=project(b,x,y), d=project(b,x,y+h);
+  var r=project(b,x+w,y), q=project(b,x+w,y+h);
+  c.beginPath();
+  c.moveTo(a.x,a.y+offset);
+  c.lineTo(r.x,r.y+offset);
+  c.lineTo(q.x,q.y+offset);
+  c.lineTo(d.x,d.y+offset);
+  c.closePath();
+  c.fillStyle=color;
+  c.fill();
+}
+
+var sea=['#1C616B','#25727A'];
+var tile={
+  m:['#D9D7C1','#B5AF95'], h:['#EB9A28','#B36412'],
+  k:['#D94D35','#8A271C'], d:['#7D8881','#475453'],
+  p:['#4191A3','#24596A'], n:['#155677','#113F58']
+};
+
+function face(c,b,x,y,type,fleet,nose) {
+  var p=project(b,x+.5,y+.5);
+  var n=b.row || b.cell, u=type==='u', blank=type==='m';
+  var palette=fleet || tile[type];
+  var side=u ? '#144951' : palette[1];
+  var top=u ? sea[(x+y)%2] : fleet && type==='n' ? palette[1] : palette[0];
+  var depth=blank ? .018 : u ? .083 : .125;
+  var pad=u || blank ? .04 : .022;
+  var a=x+pad, d=y+pad, w=1-pad*2;
+  quad(c,b,a,d,w,w,0,side);
+  quad(c,b,a,d,w,w-depth,0,top);
+  if (u && c.createLinearGradient) {
+    var light=c.createLinearGradient(p.x-n*.3,p.y-n*.48,p.x+n*.18,p.y+n*.38);
+    light.addColorStop(0,'rgba(178,247,226,.27)');
+    light.addColorStop(.4,'rgba(137,221,221,.10)');
+    light.addColorStop(1,'rgba(4,27,40,.18)');
+    quad(c,b,a+.014,d+.014,w-.028,w-depth-.028,0,light);
+  }
+  if (blank) {
+    art.disk(c,p.x,p.y,n*.095,'#75847F');
+    return;
+  }
+  quad(c,b,a+.017,d+.015,w-.034,.033,0,'rgba(255,253,213,.42)');
+  var cy=p.y-n*depth*.5;
+  if (u) {
+    art.disk(c,p.x,cy,n*.029,'rgba(237,249,212,.39)');
+  } else if (type==='n' || (type==='k' && nose)) {
+    art.disk(c,p.x,cy,n*.24,cream);
+    art.disk(c,p.x,cy,n*.115,side);
+  } else if (type==='h') {
+    art.spark(c,p.x,cy,n*.31,cream,'#8D4618');
+  } else if (type==='k' || type==='d') {
+    var r=n*.145;
+    art.line(c,p.x-r,cy-r,p.x+r,cy+r,n*.073,cream);
+    art.line(c,p.x-r,cy+r,p.x+r,cy-r,n*.073,cream);
+  }
+}
+
+/* 每架飞机以机头为原点，沿实际机身方向投影机翼、机舱和尾翼。
+ * 只有本方或结算复盘允许绘制完整模型。 */
+var wing=[-2.36,1.43,-2.36,1.02,-.27,.58,.27,.58,2.36,1.02,2.36,1.43,.24,1.21,-.24,1.21];
+var tail=[-1.33,3.33,-1.33,2.96,-.15,2.64,.15,2.64,1.33,2.96,1.33,3.33,0,3.22];
+var fuselage=[0,-.36,.21,-.25,.31,.2,.25,1.48,.11,3.14,0,3.4,-.11,3.14,-.25,1.48,-.31,.2,-.21,-.25];
+var canopy=[0,.37,.16,.53,.15,1.09,0,1.41,-.15,1.09,-.16,.53];
+var stripe=[1.38,.92,1.64,.98,1.64,1.34,1.38,1.31];
+var fins=[0,1.74,.074,2.77,0,3.29,-.074,2.77];
+
+function miniature(c,b,data,plane) {
+  if (!plane.alive) return;
+  var nose=plane.nose, step=plane.cells[1]-nose;
+  var dx=Math.abs(step)===1 ? step : 0, dy=dx ? 0 : step/10;
+  var x=nose%10+.5, y=Math.floor(nose/10)+.5;
+  var paint=board.FLEET[plane.id-1], n=b.cell;
+  function part(points,z,color,border,mirror) {
+    c.beginPath();
+    for (var i=0;i<points.length;i+=2) {
+      var a=mirror ? -points[i] : points[i], d=points[i+1];
+      var pt=project(b,x+dy*a+dx*d,y-dx*a+dy*d);
+      if (i) c.lineTo(pt.x,pt.y-z*n);
+      else c.moveTo(pt.x,pt.y-z*n);
+    }
+    c.closePath();
+    c.fillStyle=color;
+    c.fill();
+    if (border) {
+      c.strokeStyle=border;
+      c.lineWidth=n*.033;
+      c.lineJoin='round';
+      c.stroke();
+    }
+  }
+  var shade='rgba(8,25,34,.42)';
+  part(wing,-.055,shade);
+  part(tail,-.055,shade);
+  part(fuselage,-.055,shade);
+  part(wing,.065,paint[1],ink);
+  part(tail,.065,paint[1],ink);
+  part(wing,.115,paint[2],ink);
+  part(tail,.115,paint[2],ink);
+  part(stripe,.12,paint[1]);
+  part(stripe,.12,paint[1],null,true);
+  part(fuselage,.145,cream,ink);
+  part(canopy,.18,'#245675',ink);
+  part(fins,.19,paint[1]);
+  var p=project(b,x,y);
+  art.disk(c,p.x,p.y-n*.11,n*.26,ink);
+  art.disk(c,p.x,p.y-n*.14,n*.228,cream);
+  art.disk(c,p.x,p.y-n*.14,n*.125,paint[1]);
+  for (var k=0;k<plane.cells.length;k++) {
+    var id=plane.cells[k];
+    if (data.shots[id]!==2) continue;
+    var hit=center(b,fromIndex(id));
+    art.disk(c,hit.x,hit.y-n*.09,n*.27,'#AC421A');
+    art.spark(c,hit.x,hit.y-n*.09,n*.24,'#FFDF64');
+  }
+}
+
+function deck(c,b,data,own,reveal,revision) {
+  var cache=b.cache;
+  if (cache) {
+    var size=b.cell*10+60;
+    var key=revision+':'+own+':'+reveal;
+    if (cache.revision!==key) {
+      var k=cache.canvas.width/size;
+      cache.ctx.setTransform(k,0,0,k,0,0);
+      cache.ctx.clearRect(0,0,size,size);
+      surface(cache.ctx,{x:30,y:30,cell:b.cell,row:b.row},data,own,reveal);
+      cache.revision=key;
+    }
+    c.drawImage(cache.canvas,b.x-30,b.y-30,size,size);
+  } else surface(c,b,data,own,reveal);
+}
+
+function surface(c,b,data,own,reveal) {
+  // 三层木质底座、黄铜包边和内嵌槽。
+  quad(c,b,-.24,-.24,10.48,10.48,17,'rgba(3,9,17,.57)');
+  quad(c,b,-.2,-.2,10.4,10.4,13,'#391F1C');
+  quad(c,b,-.2,-.2,10.4,10.4,8,'#885032');
+  quad(c,b,-.2,-.2,10.4,10.4,3,'#391F1C');
+  quad(c,b,-.2,-.2,10.4,10.4,0,'#C98442');
+  quad(c,b,-.18,-.18,10.36,10.36,0,'#512D21');
+  quad(c,b,-.12,-.12,10.24,10.24,0,'#734925');
+  quad(c,b,-.09,-.09,10.18,10.18,0,'#EECC89');
+  quad(c,b,-.04,-.04,10.08,10.08,0,ink);
+  for (var i=0;i<100;i++) {
+    var type=board.stateOf(data,i,own,reveal);
+    var fleet=own && (type==='p' || type==='n') ? board.FLEET[data.grid[i]-1] : null;
+    face(c,b,i%10,Math.floor(i/10),type,fleet,type==='k' && data.nose[i]);
+  }
+  for (var r=0;r<4;r++) {
+    var corner=project(b,r%2 ? 10.13 : -.13,r<2 ? -.13 : 10.13);
+    art.disk(c,corner.x,corner.y,b.cell*.064,brass);
+    art.disk(c,corner.x,corner.y,b.cell*.029,ink);
+  }
+  if (own || reveal) {
+    for (var k=0;k<data.planes.length;k++) miniature(c,b,data,data.planes[k]);
+  }
+}
+
+function axes(c,b,aim) {
+  for (var i=0;i<N;i++) {
+    var x=project(b,i+.5,0),y=project(b,0,i+.5);
+    ui.label(c,String.fromCharCode(65+i),x.x,x.y-24,24,aim && aim.x===i ? '#FF7953' : cream,'bold','center','#2F211C',5);
+    ui.label(c,i+1,y.x-30,y.y,23,aim && aim.y===i ? '#FF7953' : cream,'bold','center','#2F211C',5);
+  }
+}
+
+function highlight(c,b,p,tone) {
+  quad(c,b,p.x+.01,p.y+.01,.98,.98,0,tone);
+  quad(c,b,p.x+.075,p.y+.075,.85,.85,-2,'#FFE1A1');
+  var pt=center(b,p);
+  art.spark(c,pt.x,pt.y-2,b.cell*.18,tone);
+}
+
+function ring(c,x,y,r,col) {
+  c.beginPath();
+  c.arc(x,y,r,0,Math.PI*2);
+  c.strokeStyle=col;
+  c.lineWidth=3;
+  c.stroke();
+}
+
+function cursor(c,b,p,enemy,lock) {
+  var m=center(b,p), n=b.row || b.cell;
+  var tone=enemy ? red : '#075E6B';
+  var tint=enemy ? 'rgba(233,76,33,.27)' : 'rgba(255,229,139,.38)';
+  quad(c,b,p.x,0,1,N,0,tint);
+  quad(c,b,0,p.y,N,1,0,tint);
+  var r=n*(.45-lock*.14);
+  c.save();
+  c.translate(m.x,m.y-3);
+  c.scale(1,.84);
+  ring(c,0,0,r+2,cream);
+  ring(c,0,0,r,tone);
+  for (var i=0;i<4;i++) {
+    c.rotate(Math.PI/2);
+    art.line(c,0,r*.66,0,r*1.48,7,cream);
+    art.line(c,0,r*.66,0,r*1.48,4,tone);
+  }
+  art.disk(c,0,0,5,tone);
+  c.restore();
+  if (enemy) {
+    var h=n*(1.16-.5*lock);
+    art.polygon(c,m.x,m.y-h,1,[-14,-23,14,-23,0,0],red,cream,2);
+  }
+}
+
+function fromIndex(i) {
+  return {x:i%N,y:Math.floor(i/N)};
+}
+
+function ease(t) {
+  t=Math.max(0,Math.min(1,t));
+  return t*t*(3-2*t);
+}
+
+// 轨迹只在本次实际候选之间移动，落点仅在锁定后显示。
+function tracking(s) {
+  if (!s.aiPlan || (s.phase!=='ai' && !s.over) || s.aiTimer>1420) return null;
+  var path=s.aiPlan.path, left=s.aiTimer;
+  var f=Math.min(1,(1420-left)/580)*(path.length-1);
+  var j=Math.floor(f), a=fromIndex(path[j]), z=fromIndex(path[Math.min(path.length-1,j+1)]);
+  var t=ease(f-j);
+  var p={x:a.x+(z.x-a.x)*t,y:a.y+(z.y-a.y)*t};
+  return {p:p,lock:ease((840-left)/225),fired:s.aiPlan.fired,
+    point:fromIndex(s.aiPlan.index), far:.74+(FAR-.74)*(1-ease((1420-left)/185)+ease((155-left)/155))};
+}
+
+function defense(c,b,s,track) {
+  var p=track.point, m=center(b,p), n=b.row || b.cell;
+  var shield=s.match.player.shield;
+  if (shield>=0) {
+    var a=center(b,fromIndex(shield));
+    ring(c,a.x,a.y,n*.4,'#FFD26D');
+    art.spark(c,a.x+n*.28,a.y-n*.28,8,'#FFD26D',ink);
+  }
+  if (!track.fired) cursor(c,b,track.p,true,track.lock);
+  else {
+    var t=ease((440-s.aiTimer)/440);
+    c.save();
+    c.globalAlpha=1-t*.85;
+    ring(c,m.x,m.y,n*(.22+.67*t),s.lastAi.state==='miss' ? '#FFFFFF' : red);
+    c.restore();
+  }
+  var result=track.fired ? (s.lastAi.state==='miss' ? '未中' : s.lastAi.state==='hit' ? '击中' : '击落') : '锁定';
+  var text=track.lock>0 ? '对手'+result+'  '+board.coord(p) : '对手正在选点…';
+  if (track.fired && s.match.player.retry===s.aiPlan.index) text='护航生效 · 仅击中  '+board.coord(p);
+  return text;
+}
+
+module.exports={center:center,pick:pick,deck:deck,axes:axes,cursor:cursor,highlight:highlight,
+  tracking:tracking,defense:defense};
+
+};
 __registry["src/render/battle-view.js"] = function(module, exports, require){
 'use strict';
 
-/* 对战版面与坐标命中共享同一份布局。SPEC-R5.1 R5.3 R7.2 */
+/* 航空档案桌：主棋盘、机群与四张道具牌共用设计坐标。 */
 var draw = require("src/render/draw.js");
 var ui = require("src/render/ui.js");
 var art = require("src/render/icons.js");
 var board = require("src/render/board.js");
-var sky = require("src/render/sky.js");
-var T = draw.THEME;
-var label = ui.label;
-var fill = draw.fillRoundRect;
-var OUTCOME = { hit: '击中', miss: '未中', destroy: '击落' };
-var COLOR = { hit: '#AE5500', miss: T.sub, destroy: T.accentDeep };
+var cards = require("src/scenes/cards.js");
+var table=require("src/render/table.js");
+var stamps = require("src/render/card-view.js");
+var label = ui.label, fill = draw.fillRoundRect, edge=draw.strokeRoundRect;
+var ink='#103D41', red='#B63727', gold='#EBC17D', paper='#FFF3D9';
+var outcome={ hit:'击中', miss:'未中', destroy:'击落' };
 
+var duel=require("src/render/duel.js");
 function layout(g) {
-  var vp = g.viewport;
-  var room = 1334-vp.safeTop-vp.safeBottom;
-  var cell = Math.min(64,Math.floor((room-606)/10));
-  var top = Math.round(vp.safeTop + (room-cell*10-582)/2);
-  var b = { x: 395-cell*5, y: top+210, cell: cell };
-  var foot = b.y+cell*10+100;
-  var own = { x: 49, y: foot+16, cell: 24 };
-  b.cache = board.makeCache(g,b);
-  own.cache = board.makeCache(g,own);
-  return {
-    top: top, board: b, own: own, foot: foot,
-    pause: ui.rect(32,top,88,88),
-    back: ui.rect(28,top,180,88)
-  };
-}
-
-function header(v,s,l,review) {
-  var c = v.c, y=l.top+44;
-  var ai = s.phase === 'ai';
-  var text = review ? '对局复盘' : s.over ? '对局结束' : ai ? '对手回合' : '你的回合';
-  if (review) ui.button(v,l.back,'返回结算','light');
-  else ui.button(v,l.pause,'','light','pause',s.over || s.modal);
-  var stroke = ai ? '#415785' : '#2052A1';
-  label(c,text,375,y+4,50,stroke,'bold','center',stroke,12);
-  label(c,text,375,y,50,'#FFF','bold','center',stroke,10);
-  if (!ai && !s.over) {
-    art.spark(c,245,y,15,'#FFDD57','#FFF');
-    art.spark(c,505,y,15,'#FFDD57','#FFF');
-  }
-  if (ai) {
-    fill(c,296,y+38,158,8,4,'#3C70B6');
-    fill(c,296,y+38,158*(1-s.aiTimer/s.aiDuration),8,4,'#FFE67F');
-  }
-  fill(c,540,y-30,182,60,30,'rgba(27,81,154,0.74)');
-  art.icon(c,'clock',574,y,33,'#20558F');
-  label(c,ui.formatTime(s.elapsed),649,y,30,'#FFF');
-}
-
-function legend(c,x,y,state,text) {
-  board.drawCell(c,x,y-17,34,state);
-  label(c,text,x+44,y,24,T.sub,'bold','left');
-}
-
-function legendRow(c,s,l,review) {
-  var y = l.foot-65;
-  if (s.noticeTtl > 0 && !review) {
-    fill(c,106,y-27,538,54,27,T.accentSoft);
-    label(c,s.notice,375,y,26,T.accentDeep);
-  } else if (review) {
-    legend(c,70,y,'n','机头');
-    legend(c,200,y,'p','机身');
-    legend(c,330,y,'m','未中');
-    legend(c,460,y,'h','击中');
-    legend(c,590,y,'k','击落');
+  var vp=g.viewport, bounds=vp.bounds;
+  var menu=vp.screen && vp.screen.menu;
+  var safe=Math.max(vp.insets.top,menu ? (menu.bottom || menu.top+menu.height)/vp.scale : 0);
+  var top=vp.safeTop-Math.min(128,Math.max(0,-bounds.y-safe));
+  var bottom=1334-vp.safeBottom+Math.min(135,Math.max(0,-bounds.y-vp.insets.bottom));
+  var room=bottom-top;
+  var wide=bounds.w>=1700 && room>1040;
+  var l={wide:wide,top:top};
+  var i, cell;
+  if (wide) {
+    var span=Math.min(2420,bounds.w);
+    var size=Math.floor(Math.min(room-354,span*.391)/10)*10;
+    var side=(span-size-194)/2;
+    l.distance=(span-side-34)/2;
+    l.plate=Math.min(395,side*.92);
+    l.actorWidth=Math.min(side,room*.385);
+    l.seat=top+room*.452;
+    cell=size/10;
+    l.board={x:375-size/2,y:top+room*.55-size/2,cell:cell};
+    var cardWidth=Math.min((side-46)/2,room*.162);
+    var cw=cardWidth+24, ch=cardWidth*1.19;
+    var start=bottom-2*ch-39;
+    for (i=0;i<4;i++) {
+      l[cards.list[i].id]=ui.rect(375+l.distance-cw+12+i%2*cw,start+Math.floor(i/2)*(ch+19),cardWidth,ch);
+    }
+    var width=Math.min(side-58,room*.285);
+    l.own={x:375-l.distance-width/2,y:start,cell:width/10,paper:true};
+    l.line=start-44;
+    l.foot=l.board.y+size+76;
   } else {
-    legend(c,78,y,'u','未探明');
-    legend(c,272,y,'m','未中');
-    legend(c,434,y,'h','击中');
-    legend(c,589,y,'k','击落');
+    var f=Math.min(1,Math.max(0,(room-1090)/400));
+    var stage=235+f*105;
+    var hand=181+f*42;
+    var mini=94+f*36;
+    cell=Math.min(64,Math.floor((room-stage-hand-mini-215)/10));
+    l.seat=top+stage+(room-stage-hand-mini-215-10*cell)*.44;
+    l.distance=203;
+    l.plate=288;
+    l.actorWidth=stage*.91;
+    var width=Math.min(65,Math.round(cell*1.52));
+    l.board={x:388-width*5,y:l.seat+96,cell:width,row:cell,h:10*cell};
+    l.foot=l.board.y+10*cell+49;
+    l.own={x:43,y:l.foot+36,cell:mini/10,paper:true};
+    l.line=l.own.y+mini/2;
+    for (i=0;i<4;i++) {
+      l[cards.list[i].id]=ui.rect(26+i*178,bottom-hand-(i===0 || i===3 ? 10 : 18),164,hand);
+    }
   }
+  l.pause=ui.rect(wide ? 333-l.distance : 10,top,84,84);
+  l.back=ui.rect(wide ? 285-l.distance : 4,top,176,70);
+  l.own.cache=board.makeCache(g,l.own);
+  l.board.cache=board.makeCache(g,l.board);
+  return duel.init(g,l);
 }
 
-function enemy(v,s,l,review) {
-  var c=v.c, b=l.board, y=l.top+147;
-  var data = s.match.enemy;
-  ui.panel(c,26,l.top+111,698,l.foot-l.top-137,40);
-  art.icon(c,'plane',82,y,37,T.accent);
-  label(c,'敌方空域',115,y,32,T.text,'bold','left');
-  label(c,'已击落',385,y,25,T.sub,'bold','left');
-  label(c,data.destroyed+' / 3',509,y,28,T.accentDeep);
-  for (var j=0; j<3; j++) {
-    art.icon(c,'plane',583+j*42,y,32,j<data.destroyed ? T.accent : '#CCD9EB');
-  }
-  var aim = !s.modal && s.phase === 'player' && s.aim;
-  board.axes(c,b,aim);
-  board.paint(c,b,data,false,review,s.clicks);
-  if (aim) {
-    board.aimAt(c,b,aim,data.shots[aim.y*10+aim.x],v.input.primary.down);
-  } else if (!review) board.pulse(c,b,s.lastPlayer);
-  legendRow(c,s,l,review);
+function footer(c,s,y,review) {
+  var card=s.hand.drag || s.hand.selected;
+  var text=review ? '机头  ●     机身  ▰     未中  ·     击中  ✦     击落  ×' :
+    card && (s.hand.drag || !s.noticeTtl) ? card.hint :
+    s.noticeTtl>0 ? s.notice : '点选敌方坐标   ·   长按看牌，拖至棋盘使用';
+  label(c,text,375,y,26,s.noticeTtl || card ? '#FFDA91' : paper);
 }
 
-function status(c,data,plane,x,y) {
-  var hurt = false;
-  for (var i=0; i<plane.cells.length; i++) {
-    if (data.shots[plane.cells[i]] === 2) hurt = true;
+// 出牌效果锚定在棋格，不用整屏遮罩打断下一次操作。
+function flare(c,s,b,own) {
+  var fx=s.hand.fx;
+  if (!fx || own!==(fx.id==='shield')) return;
+  var t=(s.elapsed-fx.at)/560;
+  if (t>=1) return;
+  var n=b.cell, px=b.x+(fx.cell.x+.5)*n, py=b.y+(fx.cell.y+.5)*n;
+  if (!own) {
+    var origin=table.center(b,fx.cell);
+    px=origin.x;
+    py=origin.y;
   }
-  var fleet = board.FLEET[plane.id-1];
-  var color = plane.alive ? (hurt ? '#A05206' : fleet[1]) : '#546384';
-  var bg = plane.alive ? (hurt ? '#FFF1CD' : fleet[2]) : '#E7EBF3';
-  fill(c,x,y-22,111,44,19,bg);
-  art.icon(c,'plane',x+24,y,24,plane.alive ? fleet[1] : color);
-  label(c,plane.alive ? (hurt ? '受损' : '完好') : '坠毁',x+70,y,23,color);
+  var tone=fx.id==='cross' ? '#DB492C' : fx.id==='skip' ? '#913D71' : '#13827F';
+  c.save();
+  c.globalAlpha=1-t*t;
+  c.beginPath();
+  c.arc(px,py,n*(.16+.77*t),0,Math.PI*2);
+  c.strokeStyle=own ? gold : tone;
+  c.lineWidth=5*(1-t)+1;
+  c.stroke();
+  if (fx.area) {
+    for (var k=0;k<fx.area.length;k++) {
+      var p=fx.area[k];
+      art.spark(c,px+(p.x-fx.cell.x)*n*t,py+(p.y-fx.cell.y)*n*t,15*(1-t)+3,'#FFF8BE',tone);
+    }
+  } else if (own || fx.id==='skip') {
+    art.disk(c,px,py-18*t,17,tone);
+    stamps.emblem(c,fx.id,px,py-18*t,.4,tone);
+  }
+  c.restore();
 }
 
-function record(c,y,who,shot,waiting) {
-  label(c,who,324,y,25,T.sub,'bold','left');
-  if (!shot) {
-    label(c,waiting ? '思考中…' : '等待开火',610,y,25,T.sub);
+function overlays(v,s,b,aim,guard) {
+  var c=v.c, h=s.hand, intel=h.intel, n=b.row || b.cell;
+  if (intel && !guard) {
+    var origin=table.center(b,intel), x=origin.x, y=origin.y;
+    fill(c,x-n/2+2,y-n/2+2,n-4,n-4,6,'#285B87');
+    label(c,intel.type,x,y,Math.floor(n*.39),paper);
+  }
+  if (!aim) {
+    if (!guard && s.lastPlayer && !s.lastPlayer.cross && s.lastPlayer.ttl>0) {
+      var last=table.center(b,s.lastPlayer);
+      board.pulse(c,{x:last.x-n*(s.lastPlayer.x+.5),y:last.y-n*(s.lastPlayer.y+.5),cell:n},s.lastPlayer);
+    }
     return;
   }
-  label(c,board.coord(shot),479,y,27);
-  var col = COLOR[shot.state];
-  label(c,OUTCOME[shot.state]+(shot.state === 'destroy' ? '一架' : ''),613,y,26,col);
+  var target=guard ? s.match.player : s.match.enemy;
+  var used=target.shots[aim.y*10+aim.x];
+  var card=h.drag || h.selected;
+  if (card) {
+    var at=table.center(b,aim),cx=at.x,cy=at.y;
+    var tone=guard ? '#07635C' : card.id==='scan' ? '#1B5884' : card.id==='skip' ? '#713B66' : red;
+    var cross=card.id==='cross';
+    var points=cross ? cards.area(target,aim) : [aim];
+    var valid=cross ? points.length>0 : !used;
+    for (var j=0;j<points.length;j++) {
+      var point=points[j];
+      if (valid) table.highlight(c,b,point,tone);
+      else table.cursor(c,b,point,true,1);
+    }
+    if (v.input.primary.down) {
+      var tx=Math.max(148,Math.min(602,cx));
+      var ty=cy-n*(cross && aim.y>0 ? 1.5 : .5)-44;
+      fill(c,tx-116,ty-32,232,64,15,valid ? tone : red);
+      edge(c,tx-116,ty-32,232,64,15,gold,2);
+      stamps.emblem(c,card.id,tx-81,ty,.64,tone);
+      label(c,board.coord(aim)+'  '+(valid ? cross ? points.length+' 格' : card.name : '无效'),tx+24,ty,26,paper);
+    }
+  } else {
+    table.cursor(c,b,aim,false,v.input.primary.down ? 1 : 0);
+    if (v.input.primary.down) {
+      var pos=table.center(b,aim);
+      var ax=Math.max(133,Math.min(617,pos.x));
+      var text=board.coord(aim)+(used ? ' 已点过' : '');
+      var width=used ? 176 : 96;
+      fill(c,ax-width/2,pos.y-112,width,52,12,ink);
+      label(c,text,ax,pos.y-86,26,paper);
+    }
+  }
+}
+
+function mainBoard(v,s,l,review,guard,track,aim,tip) {
+  var c=v.c,b=l.board;
+  var own=guard || !!track;
+  var data=own ? s.match.player : s.match.enemy;
+  var surface=track ? {x:b.x,y:b.y,cell:b.cell,row:b.row,far:track.far} : b;
+  table.deck(c,surface,data,own,review,own ? s.aiClicks : s.clicks);
+  table.axes(c,surface,track && track.lock>0 ? track.point : aim);
+  if (track) {
+    if (!track.fired) duel.pointer(c,surface,tip,track.p,true,s.elapsed);
+    var message=table.defense(c,surface,s,track);
+    label(c,message,375,l.foot,l.wide ? 34 : 27,'#FFBD8C');
+    return;
+  }
+  if (!review) {
+    if (aim) duel.pointer(c,b,tip,aim,false,s.elapsed);
+    overlays(v,s,b,aim,guard);
+    if (!guard) flare(c,s,b,false);
+  }
+  footer(c,s,l.foot,review);
 }
 
 function fleet(v,s,l,review) {
-  var c=v.c, y=l.foot, b=l.own;
-  var data=s.match.player;
-  ui.panel(c,26,y,698,272,40);
+  var c=v.c,b=l.own,data=s.match.player,w=b.cell*10;
+  var h=s.hand, left=b.x+w+30;
+  fill(c,b.x-6,b.y-6,w+12,w+12,6,'#0B2125');
+  edge(c,b.x-5,b.y-5,w+10,w+10,6,gold,2);
   board.paint(c,b,data,true,false,s.aiClicks);
-  if (!review) board.pulse(c,b,s.lastAi);
-  label(c,'我方机群',320,y+41,31,T.text,'bold','left');
-  label(c,'存活  '+(3-data.destroyed)+' / 3',680,y+41,26,T.blue,'bold','right');
-  for (var i=0; i<3; i++) status(c,data,data.planes[i],321+i*126,y+94);
-  if (!s.clicks) {
-    label(c,'轻点上方棋格开火',503,y+164,29,T.blue);
-    label(c,'也可按住滑动，移出棋盘取消',503,y+219,24,T.sub,'normal');
+  if (!review) { board.pulse(c,b,s.lastAi); flare(c,s,b,true); }
+  var a=data.shield;
+  var shield=a>=0 ? '护航 '+board.coord({x:a%10,y:Math.floor(a/10)}) : '';
+  if (a>=0) {
+    var x=b.x+(a%10+.5)*b.cell, cy=b.y+(Math.floor(a/10)+.5)*b.cell;
+    art.disk(c,x,cy,11,ink);
+    stamps.emblem(c,'shield',x,cy,.27,ink);
+  }
+  var count=4-Object.keys(h.used).length;
+  var stats='开火 '+s.clicks+' 次   ·   命中率 '+(s.clicks ? Math.round(s.hits*100/s.clicks)+'%' : '—');
+  var hand=review ? '对局记录' : '道具卡   '+count+' / 4';
+  var last=s.lastPlayer;
+  var reply=last && last.skipped ? '禁飞跳过' : s.phase==='ai' && !s.aiPlan.fired ? '选点中' : s.lastAi ? board.coord(s.lastAi)+' '+outcome[s.lastAi.state] : '待命';
+  var text=last ? '我方 '+board.coord(last)+' '+outcome[last.state]+'   ·   红狐 '+reply : '我方机群   '+(3-data.destroyed)+' / 3';
+  if (l.wide) {
+    var center=b.x+w/2;
+    ui.display(c,'我方布阵',center,l.line,33,gold);
+    ui.display(c,hand,375+l.distance,l.line,33,gold);
+    label(c,shield || text,center,b.y+w+47,26,paper);
+    label(c,stats,center,b.y+w+95,26,gold);
+    if (review) label(c,text,375+l.distance,l.line+108,26,paper);
   } else {
-    record(c,y+148,'我方',s.lastPlayer,false);
-    record(c,y+190,'对手',s.lastAi,s.phase === 'ai');
-    fill(c,323,y+215,358,2,1,'#DFEAF6');
-    label(c,'开火  '+s.clicks+' 次',322,y+241,24,T.sub,'normal','left');
-    label(c,'命中率  '+Math.round(s.hits*100/s.clicks)+'%',678,y+241,24,T.sub,'normal','right');
+    label(c,shield || text,left,l.line-21,24,paper,'bold','left');
+    art.line(c,left,l.line,708,l.line,1,'#A88459');
+    label(c,hand,left,l.line+25,24,gold,'bold','left');
+    label(c,stats,708,l.line+25,22,paper,'bold','right');
   }
 }
 
 function render(s) {
-  var v = s.view, l=s.layout, review = s.modal === 'review';
-  sky.environment(v,s.elapsed);
-  header(v,s,l,review);
-  enemy(v,s,l,review);
+  var v=s.view,l=s.layout,review=s.modal==='review';
+  var card=s.hand.drag || s.hand.selected;
+  var guard=!review && card && card.id==='shield';
+  var track=review ? null : table.tracking(s);
+  var aim=!s.modal && s.phase==='player' && s.aim;
+  var tip=duel.stage(v,s,l,track,aim);
+  duel.header(v,s,l,review,guard,track);
+  mainBoard(v,s,l,review,guard,track,aim,tip);
   fleet(v,s,l,review);
+  if (!review) {
+    stamps.hand(v,s);
+    if (s.hand.peek) stamps.inspect(v,s);
+    if (s.hand.drag && !s.aim) {
+      var pointer=v.input.primary;
+      var xx=Math.min(v.bounds.x+v.bounds.w-79,Math.max(v.bounds.x+79,pointer.x));
+      var yy=pointer.y-85;
+      fill(v.c,xx-76,yy-52,152,104,10,paper);
+      stamps.portrait(v,cards.list.indexOf(s.hand.drag),xx-72,yy-48,144,96,false);
+    }
+  }
 }
 
-module.exports = { layout: layout, render: render };
+module.exports={layout:layout,render:render};
 
 };
 __registry["src/scenes/battle-dialogs.js"] = function(module, exports, require){
@@ -4630,7 +5470,7 @@ function pause(g,s) {
   var v=s.view, c=v.c, l=s.layout;
   ui.modal(v,PAUSE,s.modalTime);
   ui.heading(c,'对局暂停',399);
-  label(c,'第 '+(s.aiClicks+1)+' 回合    ·    '+ui.formatTime(s.elapsed),375,477,32,T.blue);
+  label(c,'第 '+(s.clicks+(s.phase==='ai' ? 0 : 1))+' 回合    ·    '+ui.formatTime(s.elapsed),375,477,32,T.blue);
   label(c,'已击落 '+s.match.enemy.destroyed+' 架    /    损失 '+s.match.player.destroyed+' 架',375,527,26,T.sub);
   controls.settings(g,v,l);
   controls.toast(c,s.toast,397,s.toastTtl);
@@ -4673,7 +5513,7 @@ function result(g,s) {
   var v=s.view, c=v.c, l=s.layout, data=s.result;
   ui.modal(v,RESULT,s.modalTime);
   var picture = g.illustrations && g.illustrations.pilot;
-  if (picture && c.drawImage) c.drawImage(picture,247,186,256,256*2/3);
+  if (picture && c.drawImage) c.drawImage(picture,247,121,256,256);
   else art.icon(c,s.win ? 'cup' : 'plane',375,282,124,T.blue);
   if (s.win) {
     art.star(c,191,330,33);
@@ -4685,9 +5525,9 @@ function result(g,s) {
   var msg = s.win ? (data.best ? '击落全部敌机，刷新最快纪录！' : '成功击落全部 3 架敌机！')
     : '击落了 '+s.match.enemy.destroyed+' 架敌机，看看对方的布阵吧';
   label(c,msg,375,491,27,T.sub);
-  draw.fillRoundRect(c,95,537,560,247,32,'#EFF8FF');
-  draw.fillRoundRect(c,374,558,2,205,1,'#D4E6FA');
-  draw.fillRoundRect(c,123,660,504,2,1,'#D4E6FA');
+  draw.fillRoundRect(c,95,537,560,247,32,'#F5E3BC');
+  draw.fillRoundRect(c,374,558,2,205,1,'#CFA164');
+  draw.fillRoundRect(c,123,660,504,2,1,'#CFA164');
   metric(c,235,575,'用时',ui.formatTime(data.timeMs));
   metric(c,515,575,'开火次数',data.clicks);
   metric(c,235,698,'命中率',Math.round(data.accuracy*100)+'%');
@@ -4707,6 +5547,58 @@ function render(g,s) {
 }
 
 module.exports = { layout: layout, show: show, update: update, render: render };
+
+};
+__registry["src/scenes/cards.js"] = function(module, exports, require){
+'use strict';
+
+var model = require("src/scenes/airplane-model.js");
+var N = model.SIZE;
+var cards = [
+  { id:'shield', name:'护航', effect:'抵挡击落', hint:'选我方一格 · 机头首次被击只算击中' },
+  { id:'cross', name:'十字', effect:'扩散五格', hint:'选敌方中心格 · 同时攻击上下左右' },
+  { id:'scan', name:'侦察', effect:'查看一格', hint:'选敌方一格 · 查看后仍可开火' },
+  { id:'skip', name:'禁飞', effect:'跳过对手', hint:'选择开火点 · 对手跳过下一回合' }
+];
+
+function hand() {
+  return { used: {}, selected: null, drag: null, peek: null, held: 0, intel: null, fx: null };
+}
+
+function inspect(board, cell) {
+  var i = model.index(cell.x,cell.y);
+  return { x:cell.x, y:cell.y, type:board.nose[i] ? '机头' : board.grid[i] ? '机身' : '空域' };
+}
+
+var STEPS = [[0,0],[0,-1],[0,1],[-1,0],[1,0]];
+function area(board,cell) {
+  var cells = [];
+  for (var i=0; i<STEPS.length; i++) {
+    var x=cell.x+STEPS[i][0], y=cell.y+STEPS[i][1];
+    if (x<0 || y<0 || x>=N || y>=N || board.shots[model.index(x,y)]) continue;
+    cells.push({ x:x, y:y });
+  }
+  return cells;
+}
+
+// 同时结算：先记所有机身命中，再标记击落，避免机头吞掉同一轮的其余落点。
+function spread(board,cell) {
+  var cells = area(board,cell);
+  var hits=0, down=0;
+  for (var pass=0; pass<2; pass++) {
+    for (var i=0; i<cells.length; i++) {
+      var p=cells[i];
+      if (board.nose[model.index(p.x,p.y)] !== pass) continue;
+      var result=model.fire(board,p.x,p.y);
+      if (result.state !== 'miss') hits++;
+      if (result.state === 'destroy') down++;
+    }
+  }
+  return { count:cells.length, hits:hits, down:down,
+    state:down ? 'destroy' : hits ? 'hit' : 'miss' };
+}
+
+module.exports = { list:cards, hand:hand, inspect:inspect, area:area, spread:spread };
 
 };
 __registry["src/platform/shared.js"] = function(module, exports, require){
@@ -5114,6 +6006,303 @@ function tryCall(fn, label) {
 }
 
 module.exports = { tryCall: tryCall, warn: warn };
+
+};
+__registry["src/render/aviators.js"] = function(module, exports, require){
+'use strict';
+
+var solid=require("src/render/solid.js");
+var ivory=[0xffefd4,8], fur=[0xfff7e4,6], orange=[0xff7623,9], pink=[0xf48278,4];
+var black=[0x161019,19], eye=[0x190e10,42], white=[0xfffdec,5,.7], cocoa=[0x52271e,9];
+var teal=[0x097588,18], navy=[0x102737,22], red=[0xcc261a,13], leather=[0x582d22,24];
+var steel=[0x473536,60], brass=[0xf5a32d,119], gold=[0xffcc63,85], metal=[0x97602f,42];
+var glass=[0x0b405c,98], gleam=[0x79ebff,69,.2], coal=[0x271d24,29];
+
+function helmet(b,fox) {
+  var body=fox ? leather : navy;
+  b(0,-41,-7,108,78,92,body);
+  b(0,-57,-7,7,64,93,metal);
+  b(0,-61,32,106,32,55,coal);
+  b(0,-57,90,28,11,9,brass);
+  for (var i=-1;i<=1;i+=2) {
+    b(i*96,-9,-4,22,62,48,body,i*.1);
+    b(i*104,0,-7,22,46,44,brass);
+    b(i*110,0,-7,21,38,39,coal);
+    b(i*123,0,-7,12,30,28,fox ? leather : teal);
+    b(i*132,0,-7,6,15,13,gold);
+    b(i*132,0,-7,8,5,5,coal);
+    var x=i*48;
+    b(x,-63,70,48,42,26,cocoa,-i*.17);
+    b(x,-65,80,44,39,22,brass,-i*.17);
+    b(x,-65,86,39,34,21,gold,-i*.17);
+    b(x,-65,91,36,31,19,coal,-i*.17);
+    b(x,-65,95,32,27,19,glass,-i*.17);
+    b(x-11,-74,111,13,4,2,gleam,-.63);
+    b(x+15,-56,110,5,2,2,white,-.68);
+    b(x+i*45,-65,56,8,14,11,gold,-i*.17);
+  }
+}
+
+function ears(b,fox,sway) {
+  for (var i=-1;i<=1;i+=2) {
+    var a=i*.28+sway;
+    if (!fox) {
+      b(i*62,-124,-14,29,73,26,ivory,a);
+      b(i*62,-128,1,20,61,15,pink,a);
+      b(i*62,-127,7,14,51,10,[0xe86454,5],a);
+    } else {
+      b(i*82,-107,-7,38,74,32,orange,i*.48);
+      b(i*105,-148,-9,20,39,20,cocoa,i*.43);
+      b(i*84,-112,6,27,58,24,leather,i*.48);
+      b(i*82,-111,12,21,50,21,pink,i*.48);
+      b(i*80,-104,17,13,35,18,[0xea6940,4],i*.48);
+    }
+  }
+}
+
+function face(b,fox,blink,gaze) {
+  b(0,0,12,102,88,85,fox ? orange : fur);
+  for (var i=-1;i<=1;i+=2) {
+    b(i*61,29,43,54,44,44,fox ? orange : fur,i*-.16);
+    if (fox) {
+      b(i*81,36,48,48,21,27,ivory,-i*.38);
+      b(i*77,53,40,40,15,24,ivory,-i*.26);
+      b(i*51,48,63,50,27,32,ivory,-i*.27);
+    } else {
+      b(i*71,33,85,17,9,4,[0xffaa91,3],-i*.15);
+      for (var t=0;t<3;t++) b(i*(62+7*t),32+t%2*4,89,2,2,2,ivory);
+    }
+    var xx=i*43, slope=i*(fox ? -.38 : -.06);
+    b(xx,-22,92,21,fox ? 6 : 4,6,fox ? cocoa : metal,slope);
+    var size=Math.max(.07,1-blink);
+    b(xx,6,92,15,22*size,11,eye);
+    if (size>.28) {
+      b(xx+gaze,7,101,10,16*size,5,black);
+      b(xx-5+gaze,1,106,4.8,5.5*size,3,white);
+      b(xx+5+gaze,14,106,2.1,2.1*size,2,white);
+    }
+  }
+  b(0,57,67,38,24,29,ivory);
+  b(0,45,96,17,10,6,cocoa);
+  if (!fox) b(0,49,103,8,9,4,white);
+  for (var j=-1;j<=1;j+=2) b(j*18,33,fox ? 99 : 94,26,19,21,fur,-j*.16);
+  b(0,23,fox ? 118 : 112,fox ? 16 : 11,fox ? 11 : 8,10,fox ? black : cocoa);
+  b(-4,20,fox ? 128 : 122,4,1.8,1,fox ? steel : pink);
+}
+
+function suit(b,fox,reach,swing) {
+  var jacket=fox ? leather : navy, scarf=fox ? red : teal;
+  var tip;
+  var side=fox ? -1 : 1, paw=fox ? cocoa : fur;
+  b(0,0,-4,93,92,64,jacket);
+  b(0,14,59,4,73,4,metal);
+  for (var i=-1;i<=1;i+=2) {
+    b(i*49,-18,41,19,63,20,ivory,i*.73);
+    b(i*57,-19,49,14,58,17,jacket,i*.73);
+    b(i*21,12,64,6,6,6,brass);
+    b(i*21,37,60,6,6,6,brass);
+    b(i*92,7,1,32,67,34,jacket,-i*.48);
+    var active=side===i;
+    var dx=active ? reach*5 : 0;
+    var y=active ? 25-45*reach : 26;
+    var x=i*(88+dx);
+    b(x,y+4,41,35,32,62,jacket);
+    b(x,y+2,71,37,29,18,brass);
+    b(x,y+2,78,36,28,17,jacket);
+    b(x,y,99,36,29,37,paw);
+    for (var t=-1;t<=1;t++) b(x+t*17,y+7,124-4*Math.abs(t),14,17,17,paw);
+    b(x-i*27,y-5,119,13,17,16,paw,i*.54);
+    if (active) {
+      b(x-i*7,y+1,143,17,10,10,paw,i*.24);
+      b(x-i*6,y+15,141,14,8,9,paw,i*.24);
+      tip=b.point(x+i*28,y-60,137);
+      var angle=side*(.38+swing*.14);
+      b(x+i*11,y-14,136,6,42,7,brass,angle);
+      b(x+i*23,y-47,137,9,17,9,gold,angle);
+      b(x+i*28,y-60,137,12,12,12,fox ? red : teal);
+      b(x+i*26,y-63,147,5,4,3,white);
+    }
+  }
+  b(0,-49,14,84,33,70,scarf);
+  b(0,-41,38,72,24,49,scarf);
+  b(-side*46,-17,78,16,48,12,scarf,-side*.54);
+  b(-side*31,-36,86,24,20,18,scarf);
+  b(side*44,-8,80,22,4,5,gold);
+  b(side*44,-3,80,15,4,5,gold);
+  b(side*44,-6,83,8,8,4,brass);
+  return tip;
+}
+
+function pose(target,fox,ms,aim,shock) {
+  var clock=ms+(fox ? 1740 : 0), side=fox ? -1 : 1;
+  var look=aim ? (aim.x-4.5)/4.5 : 0;
+  var breath=Math.sin(clock*.003);
+  var yaw=side*(aim ? .32 : .4)+look*.29+.048*Math.sin(clock*.0019);
+  var pitch=aim ? .12+.022*aim.y : .035+.04*breath;
+  var blink=Math.max(shock,Math.max(0,1-Math.abs(clock%3500-2310)/110));
+  var nod=aim ? 6 : 0;
+  solid.begin(target);
+  var body=solid.group(target,168,309+breath*2,0,side*.11,0,0);
+  var tip=suit(body,fox,aim ? 1 : 0,look);
+  var head=solid.group(target,168+side*nod,198+breath*3+nod-shock*12,39,yaw,pitch-shock*.19,side*(.055+shock*.12+.04*Math.cos(clock*.002)));
+  ears(head,fox,breath*.055);
+  helmet(head,fox);
+  face(head,fox,blink,look*3);
+  solid.finish(target);
+  target.tip=tip;
+}
+module.exports={create:solid.create,pose:pose};
+
+};
+__registry["src/render/sky.js"] = function(module, exports, require){
+'use strict';
+
+/* 同一张旅行海报延伸至安全区外，横屏时仍保留中央取景。 */
+var ui = require("src/render/ui.js");
+var art = require("src/render/icons.js");
+
+function environment(v) {
+  var c=v.c, b=v.bounds, image=v.illustrations && v.illustrations.sky;
+  if (!image || !c.drawImage) {
+    c.fillStyle=ui.gradient(v,'felt',b.y,b.h,['#082930','#164C4B','#082A30']);
+    c.fillRect(b.x,b.y,b.w,b.h);
+    return;
+  }
+  var panorama=v.illustrations.panorama;
+  if (b.w/b.h>1 && panorama) {
+    var scale=Math.max(b.w/panorama.width,b.h/panorama.height);
+    var pw=panorama.width*scale, ph=panorama.height*scale;
+    c.drawImage(panorama,375-pw/2,667-ph/2,pw,ph);
+    return;
+  }
+  var w=Math.max(750,b.h*image.width/image.height);
+  // 桌面宽屏镜像延展山脉，保留顶端云海和中央阅读区域。
+  var count=Math.ceil((b.w-w)/(w*2));
+  for (var i=-count;i<=count;i++) {
+    c.save();
+    c.translate(375+i*w,b.y);
+    if (i%2) c.scale(-1,1);
+    c.drawImage(image,-w/2,0,w,b.h);
+    c.restore();
+  }
+}
+
+var STARS=[[37,354,10],[694,368,14],[52,653,9],[685,741,11],[605,833,8],[88,816,6]];
+function glints(c,t) {
+  for (var i=0;i<STARS.length;i++) {
+    var s=STARS[i];
+    art.spark(c,s[0],s[1],s[2]*(.8+.3*Math.sin(t/420+i*4)),'#FFE3A1');
+  }
+}
+
+module.exports = { environment:environment, glints:glints };
+
+};
+__registry["src/render/solid.js"] = function(module, exports, require){
+'use strict';
+
+/* 正交相机。用二次曲面的解析交点绘制小型角色，所有部件共用深度缓冲。
+ * 局部坐标向右、向下、向镜头为正。仅在角色姿态变化时刷新离屏画布。 */
+var W=336, H=368;
+function create(g) {
+  if (!g.platform.capabilities.offscreenCanvas) return null;
+  try {
+    var canvas=g.platform.createCanvas();
+    if (!canvas || canvas===g.app.canvas) return null;
+    canvas.width=W;
+    canvas.height=H;
+    var ctx=canvas.getContext('2d');
+    if (!ctx || !ctx.putImageData || !ctx.createImageData) return null;
+    var frame=ctx.createImageData(W,H);
+    return {canvas:canvas,ctx:ctx,frame:frame,depth:new Float32Array(W*H),pixels:frame.data};
+  } catch (e) {
+    return null;
+  }
+}
+
+function begin(target) {
+  target.depth.fill(-1000);
+  target.pixels.fill(0);
+}
+
+function group(target,x,y,z,yaw,pitch,roll) {
+  var a=Math.cos(yaw), b=Math.sin(yaw), c=Math.cos(pitch), d=Math.sin(pitch);
+  var e=Math.cos(roll), f=Math.sin(roll);
+  var u=e*a+f*d*b,v=-f*c,w=e*b-f*d*a;
+  var l=f*a-e*d*b,m=e*c,n=f*b+e*d*a;
+  var j=-c*b,k=-d,h=c*a;
+  function point(px,py,pz) {
+    return [x+u*px+v*py+w*pz,y+l*px+m*py+n*pz,z+j*px+k*py+h*pz];
+  }
+  function ball(px,py,pz,rx,ry,rz,material,tilt) {
+    var q=point(px,py,pz);
+    var r=Math.cos(tilt || 0),s=Math.sin(tilt || 0);
+    var ax=rx*(u*r+v*s), ay=rx*(l*r+m*s), az=rx*(j*r+k*s);
+    var bx=ry*(v*r-u*s), by=ry*(m*r-l*s), bz=ry*(k*r-j*s);
+    var cx=w*rz,cy=n*rz,cz=h*rz;
+    // 投影椭圆的协方差与前表面的深度梯度。
+    var xx=ax*ax+bx*bx+cx*cx, yy=ay*ay+by*by+cy*cy, xy=ax*ay+bx*by+cx*cy;
+    var xz=ax*az+bx*bz+cx*cz, yz=ay*az+by*bz+cy*cz;
+    var det=xx*yy-xy*xy, ix=yy/det, iy=xx/det, ixy=-xy/det;
+    var dx=ix*xz+ixy*yz, dy=iy*yz+ixy*xz;
+    var height=rx*ry*rz/Math.sqrt(det);
+    var start=Math.max(0,Math.ceil(q[1]-Math.sqrt(yy)));
+    var stop=Math.min(H-1,Math.floor(q[1]+Math.sqrt(yy)));
+    var depth=target.depth, pixels=target.pixels;
+    var color=material[0],baseR=color>>16,baseG=color>>8&255,baseB=color&255;
+    var shine=material[1], emission=material[2] || 0;
+    for (var sy=start;sy<=stop;sy++) {
+      var t=sy-q[1], mid=q[0]+t*xy/yy, span=Math.sqrt(Math.max(0,(1-t*t/yy)/ix));
+      var first=Math.max(0,Math.ceil(mid-span)), end=Math.min(W-1,Math.floor(mid+span));
+      for (var sx=first;sx<=end;sx++) {
+        var p=sx-q[0], index=sy*W+sx;
+        var root=Math.sqrt(Math.max(0,1-ix*p*p-2*ixy*p*t-iy*t*t));
+        var front=q[2]+dx*p+dy*t+height*root;
+        if (depth[index]>front) continue;
+        depth[index]=front;
+        var nx=height*(ix*p+ixy*t)-dx*root, ny=height*(iy*t+ixy*p)-dy*root, nz=root;
+        var inv=1/Math.sqrt(nx*nx+ny*ny+nz*nz);
+        nx*=inv; ny*=inv; nz*=inv;
+        var key=Math.max(0,-.51*nx-.71*ny+.49*nz);
+        var rim=Math.max(0,.68*nx-.61*ny-.4*nz);
+        var side=Math.max(0,-.81*nx-.48*nz);
+        var glint=Math.max(0,-.32*nx-.42*ny+.845*nz);
+        glint*=glint; glint*=glint; glint*=glint;
+        var spec=shine*(glint*glint*glint+.23*glint);
+        var ambient=.53-.13*ny+emission;
+        var edge=rim*rim*218+side*side*118;
+        var offset=index*4;
+        pixels[offset]=baseR*(ambient+.64*key)+spec+edge;
+        pixels[offset+1]=baseG*(ambient+.55*key)+spec+edge*.61+side*14;
+        pixels[offset+2]=baseB*(ambient+.45*key+.16*ny)+spec+edge*.24+side*32+5;
+        pixels[offset+3]=255;
+      }
+    }
+  }
+  ball.point=point;
+  return ball;
+}
+
+var taps=[-4,4,-W*4,W*4,-W*8-6,-W*8+6,W*8-6,W*8+6];
+function finish(target) {
+  var z=target.depth, a=target.pixels;
+  // 屏幕空间接触阴影，让护目镜、耳罩、衣领贴合头和身体。
+  for (var i=W*9;i<z.length-W*9;i++) {
+    if (z[i]===-1000) continue;
+    var light=1;
+    for (var j=0;j<taps.length;j++) {
+      var delta=z[i+taps[j]]-z[i];
+      if (delta>6 && delta<86) light-=(1-delta/95)*(j===2 ? .16 : .086);
+    }
+    var o=i*4;
+    a[o]*=light;
+    a[o+1]*=light;
+    a[o+2]*=light;
+  }
+  target.ctx.putImageData(target.frame,0,0);
+}
+
+module.exports={create:create,begin:begin,group:group,finish:finish,width:W,height:H};
 
 };
 __require("game.js");
