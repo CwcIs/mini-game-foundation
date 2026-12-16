@@ -9,6 +9,7 @@ var view = require('../render/battle-view');
 var controls = require('./controls');
 var dialogs = require('./battle-dialogs');
 var cards = require('./cards');
+var chest=require('./chest');
 var state = null;
 
 function layout(g) {
@@ -28,7 +29,7 @@ function enter(g,params) {
   if (custom) match.player = custom;
   state = {
     match: match, placements: custom ? model.placements(custom) : null,
-    hand: cards.hand(),
+    hand: cards.hand(), drawRng: model.createRng(seed ^ 0xd4a55a18),
     phase: 'player', elapsed: 0, aiTimer: 0, aiDuration: 0,
     clicks: 0, aiClicks: 0, hits: 0, lastPlayer: null, lastAi: null,
     aim: null, notice: '', noticeTtl: 0,
@@ -76,9 +77,9 @@ function selectCard(g,p) {
     if (!ui.clicked(state.layout[card.id],p)) continue;
     state.noticeTtl=0;
     state.aim=null;
-    if (hand.used[card.id]) {
+    if (!hand.counts[card.id]) {
       hand.selected=null;
-      notice(card.name+'本局已使用',850);
+      notice(card.name+'已用完',850);
     }
     else {
       hand.selected=hand.selected===card ? null : card;
@@ -95,7 +96,7 @@ function draggedCard(pointer) {
   if (!pointer || pointer.startX===undefined) return null;
   for (var i=0;i<cards.list.length;i++) {
     var card=cards.list[i];
-    if (!state.hand.used[card.id] && ui.contains(state.layout[card.id],pointer.startX,pointer.startY)) return card;
+    if (state.hand.counts[card.id]>0 && ui.contains(state.layout[card.id],pointer.startX,pointer.startY)) return card;
   }
   return null;
 }
@@ -104,7 +105,7 @@ function consume(g,id,p,area) {
   state.hand.fx={id:id,cell:p,area:area,age:0};
   g.audio.cue(id);
   if (id==='shield' || id==='scan') controls.vibrate(g,'light');
-  state.hand.used[id]=true;
+  state.hand.counts[id]--;
   state.hand.selected=null;
   state.aim=null;
   g.input.reset();
@@ -115,17 +116,23 @@ function playCell(g,p) {
   var enemy=state.match.enemy, own=state.match.player;
   var i=model.index(p.x,p.y);
   var targetBoard=id==='shield' ? own : enemy;
-  if (id!=='cross' && targetBoard.shots[i]) {
-    notice(board.coord(p)+' 已点过，换个格子吧',950);
+  if (id==='skip' && state.lastPlayer && state.lastPlayer.skipped) {
+    notice('禁飞不能连续使用，请先正常开火',1350);
+    return;
+  }
+  var invalid=cards.invalid(hand,targetBoard,id,i);
+  if (invalid) {
+    notice(board.coord(p)+' '+invalid,950);
     return;
   }
   if (id==='shield' || id==='scan') {
     if (id==='shield') {
-      own.shield=i;
+      own.shields.push(i);
       notice('护航生效  ·  我方 '+board.coord(p)+' 已保护',1800);
     } else {
-      hand.intel=cards.inspect(enemy,p);
-      notice('侦察  ·  '+board.coord(p)+' 是'+hand.intel.type+'，可继续开火',2100);
+      var intel=cards.inspect(enemy,p);
+      hand.intel.push(intel);
+      notice('侦察  ·  '+board.coord(p)+' 是'+intel.type+'，可继续开火',2100);
     }
     consume(g,id,p);
     return;
@@ -143,7 +150,7 @@ function playCell(g,p) {
     g.input.reset();
     state.aim=null;
   }
-  if (hand.intel && enemy.shots[model.index(hand.intel.x,hand.intel.y)]) hand.intel=null;
+  hand.intel=hand.intel.filter(function (point) { return !enemy.shots[model.index(point.x,point.y)]; });
   state.clicks++;
   state.lastPlayer = { x:p.x, y:p.y, state:res.state, ttl:1600, cross:cross, skipped:id==='skip' };
   if (res.state !== 'miss') state.hits++;
@@ -185,7 +192,7 @@ function aiFire(g) {
   if (res.state === 'destroy') {
     notice('我方损失一架飞机',1250);
     controls.vibrate(g,'medium');
-  } else if (state.match.player.retry===i) {
+  } else if (state.match.player.retries.indexOf(i)>=0) {
     notice('护航拦截 · 机头被击中，飞机仍存活',1900);
   } else if (res.state === 'hit') notice('对手击中了我方飞机',850);
   if (state.match.player.destroyed >= 3) endGame(g,false);
@@ -232,6 +239,10 @@ function update(dt,g) {
     }
     return;
   }
+  if (state.phase==='chest') {
+    chest.update(g,state,p,dt);
+    return;
+  }
   state.elapsed += dt;
   if (state.phase === 'ai') {
     state.aiTimer -= dt;
@@ -240,8 +251,13 @@ function update(dt,g) {
       g.input.reset();
       state.aiPlan=null;
       state.phase='player';
+      if (state.lastAi.state==='destroy') chest.start(state);
     }
     return;
+  }
+  if (hand.supply) {
+    hand.supply.age+=dt;
+    if (hand.supply.age>=1250 || p || g.input.primary.down) hand.supply=null;
   }
   if (reading && ui.clicked(state.layout[reading.id],p)) return;
   if (selectCard(g,p)) return;

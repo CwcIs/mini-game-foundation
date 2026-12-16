@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import main from '../src/main.js';
 import mock from '../src/platform/mock.js';
+import cards from '../src/scenes/cards.js';
 import model from '../src/scenes/airplane-model.js';
 
 const STEP = 1000 / 60;
@@ -66,6 +67,14 @@ function battle() {
   ui.app.setScene('battle', { seed: 2436 });
   ui.step();
   return { ...ui, ...ui.debug() };
+}
+
+function finishTurn(state,tap,until) {
+  until(()=>state.phase!=='ai','等待红狐落子');
+  if (state.phase!=='chest') return;
+  until(()=>state.chest.age>=400,'宝箱着陆');
+  for (let i=0;i<3;i++) tap('chest');
+  until(()=>state.phase==='player','公开展示后回到玩家回合');
 }
 
 function emptyCell(enemy) {
@@ -138,7 +147,7 @@ test('从机位拖入、回首页保留草稿，确认后实战和再来一局�
   assert.deepEqual(model.placements(state.match.player), poses);
   for (const plane of state.match.enemy.planes) {
     tap(plane.nose);
-    until(() => state.phase !== 'ai', '交还回合');
+    finishTurn(state,tap,until);
   }
   until(() => state.modal === 'result', '进入结算');
   tap('restart');
@@ -208,7 +217,7 @@ test('对手回合中点击、按住跨回合、重复点格都不会多下一�
   const next = emptyCell(state.match.enemy);
   tap(next);
   touch('start', next);
-  until(() => state.phase === 'player', '未交还玩家回合');
+  finishTurn(state,tap,until);
   touch('end', next);
   tap(first);
   assert.equal(state.phase, 'player');
@@ -236,7 +245,7 @@ test('暂停与离场确认冻结双方计时，取消后可继续，确认离�
   assert.ok(!state.match.player.shots.some(Boolean));
   tap('resume');
   assert.equal(state.modal, null);
-  until(() => state.phase === 'player', '继续后 AI 未行动');
+  finishTurn(state,tap,until);
   assert.ok(state.elapsed > elapsed && state.match.player.shots.some(Boolean));
   tap('pause');
   tap('quit');
@@ -268,7 +277,7 @@ for (const win of [true, false]) {
     for (let round = 0; round < 3; round++) {
       assert.equal(state.phase, 'player');
       tap(win ? enemy.planes[round].nose : emptyCell(enemy));
-      until(() => state.phase !== 'ai', '对手行动超时');
+      finishTurn(state,tap,until);
     }
     until(() => state.modal === 'result', '缺少结算弹窗');
     assert.equal(state.over, true);
@@ -334,21 +343,21 @@ test('护航只抵消一次机头击落，AI 最后仍能击落该机', () => {
   state.match.rng = () => (nose + .5)/100;
   tap('shield');
   tap(nose);
-  assert.equal(own.shield,nose);
+  assert.equal(own.shields[0],nose);
   assert.equal(state.clicks,0);
   tap(emptyCell(state.match.enemy));
   until(() => state.phase === 'player','护航后交还回合');
   assert.equal(state.lastAi.state,'hit');
   assert.equal(own.destroyed,0);
   assert.equal(own.shots[nose],2);
-  assert.equal(own.shield,-1);
-  assert.equal(own.retry,nose);
+  assert.equal(own.shields.length,0);
+  assert.equal(own.retries[0],nose);
   own.shots.fill(1);
   own.shots[nose]=2;
   assert.equal(model.aiPick(own,()=>0),nose);
   assert.equal(model.fire(own,nose%10,Math.floor(nose/10)).state,'destroy');
   assert.equal(own.destroyed,1);
-  assert.equal(own.retry,-1);
+  assert.equal(own.retries.length,0);
 });
 
 test('侦察不落子，可接十字同时结算机头和相邻机身，一次只算一轮', () => {
@@ -356,19 +365,19 @@ test('侦察不落子，可接十字同时结算机头和相邻机身，一次�
   const enemy=state.match.enemy, nose=enemy.planes[0].nose;
   tap('scan');
   tap(nose);
-  assert.equal(state.hand.intel.type,'机头');
-  assert.equal(state.hand.used.scan,true);
+  assert.equal(state.hand.intel[0].type,'机头');
+  assert.equal(state.hand.counts.scan,0);
   assert.equal(state.clicks,0);
   assert.ok(!enemy.shots.some(Boolean));
   tap('cross');
   tap(nose);
-  assert.equal(state.hand.intel,null);
-  assert.equal(state.hand.used.cross,true);
+  assert.equal(state.hand.intel.length,0);
+  assert.equal(state.hand.counts.cross,0);
   assert.equal(state.clicks,1);
   assert.equal(state.hits,1);
   assert.ok(!enemy.planes[0].alive);
   assert.match(state.notice,/击中 [2-5] 格/);
-  until(()=>state.phase==='player','扩散后换手');
+  finishTurn(state,tap,until);
   assert.equal(state.aiClicks,1);
 });
 
@@ -382,10 +391,10 @@ test('禁飞跳过一次，取消、无效点、暂停和对手回合不扣牌',
   tap(first);
   tap('skip');
   assert.equal(state.hand.selected,null);
-  until(()=>state.phase==='player','普通换手');
+  finishTurn(state,tap,until);
   tap('skip');
   tap(first);
-  assert.ok(!state.hand.used.skip);
+  assert.equal(state.hand.counts.skip,1);
   tap('pause');
   tap('rules');
   tap('guideTab');
@@ -396,11 +405,11 @@ test('禁飞跳过一次，取消、无效点、暂停和对手回合不扣牌',
   step(80);
   assert.equal(state.phase,'player');
   assert.equal(state.aiClicks,1);
-  assert.equal(state.hand.used.skip,true);
+  assert.equal(state.hand.counts.skip,0);
   tap('skip');
   tap(emptyCell(enemy));
   assert.equal(state.phase,'ai');
-  until(()=>state.phase==='player','禁飞后正常换手');
+  finishTurn(state,tap,until);
   assert.equal(state.aiClicks,2);
 });
 
@@ -411,7 +420,7 @@ test('十字角落不跨行，无可用点时保留卡牌', () => {
   tap('cross');
   tap(99);
   assert.equal(state.clicks,0);
-  assert.ok(!state.hand.used.cross);
+  assert.equal(state.hand.counts.cross,1);
   tap(0);
   assert.match(state.notice,/十字 3 格/);
   for (const i of [0,1,10]) assert.ok(enemy.shots[i]);
@@ -431,7 +440,7 @@ test('十字同时击落最后两架时只结算一次，重新开局四张牌�
   assert.equal(writes(),1);
   until(()=>state.modal==='result','展示结算');
   tap('restart');
-  assert.deepEqual(debug().state.hand.used,{});
+  assert.deepEqual(debug().state.hand.counts,{shield:1,cross:1,scan:1,skip:1});
 });
 
 test('拖牌过程中预览，不落子；退出棋盘或系统中断时不消费', () => {
@@ -442,12 +451,12 @@ test('拖牌过程中预览，不落子；退出棋盘或系统中断时不消�
   assert.deepEqual(state.aim,{x:8,y:2});
   touch('cancel',28);
   assert.equal(state.hand.drag,null);
-  assert.equal(state.match.player.shield,-1);
+  assert.equal(state.match.player.shields.length,0);
   touch('start','scan');
   touch('move',33);
   touch('end',{x:layout.board.x-10,y:layout.board.y+40});
-  assert.deepEqual(state.hand.used,{});
-  assert.equal(state.hand.intel,null);
+  assert.deepEqual(state.hand.counts,{shield:1,cross:1,scan:1,skip:1});
+  assert.equal(state.hand.intel.length,0);
   assert.equal(state.clicks,0);
 });
 
@@ -456,12 +465,12 @@ test('拖护航后可直接拖侦察和十字，按松手位置结算', () => {
   const nose=state.match.player.planes[0].nose;
   touch('start','shield');
   touch('end',nose);
-  assert.equal(state.match.player.shield,nose);
+  assert.equal(state.match.player.shields[0],nose);
   touch('start','scan');
   touch('move',3);
   touch('end',4);
-  assert.equal(state.hand.intel.x,4);
-  assert.equal(state.hand.intel.y,0);
+  assert.equal(state.hand.intel[0].x,4);
+  assert.equal(state.hand.intel[0].y,0);
   touch('start','cross');
   touch('move',54);
   touch('end',44);
@@ -479,14 +488,14 @@ test('长按查看大图不会选牌或耗牌，预览后可继续拖动', () =>
   touch('end','scan');
   assert.equal(state.hand.peek,null);
   assert.equal(state.hand.selected,null);
-  assert.deepEqual(state.hand.used,{});
+  assert.deepEqual(state.hand.counts,{shield:1,cross:1,scan:1,skip:1});
   touch('start','skip');
   step(25);
   touch('move',17);
   assert.equal(state.hand.peek,null);
   assert.equal(state.hand.drag.id,'skip');
   touch('end',17);
-  assert.ok(state.hand.used.skip);
+  assert.equal(state.hand.counts.skip,0);
   assert.equal(state.phase,'player');
 });
 
@@ -503,8 +512,8 @@ test('横屏使用三栏，手动布阵、机群和跨栏拖牌坐标一致', ()
   ui.touch('start','scan');
   ui.touch('move',36);
   ui.touch('end',36);
-  assert.equal(state.hand.intel.x,6);
-  assert.equal(state.hand.intel.y,3);
+  assert.equal(state.hand.intel[0].x,6);
+  assert.equal(state.hand.intel[0].y,3);
   ui.tap('pause');
   assert.equal(state.modal,'pause');
 });
@@ -546,7 +555,7 @@ test('红狐依次观察、锁定、落子，暂停期间冻结目标且不重�
   until(()=>plan.fired,'实际落子');
   assert.equal(state.aiClicks,1);
   assert.equal(state.lastAi.y*10+state.lastAi.x,plan.index);
-  until(()=>state.phase==='player','交还回合');
+  finishTurn(state,tap,until);
   assert.equal(table.tracking(state),null);
   assert.equal(draws,1);
 });
@@ -593,7 +602,7 @@ test('竖屏启动只显示旋转提示，切回横屏后恢复原回合且不�
   touch('start','scan');
   resize(portrait);
   touch('end',33);
-  assert.equal(state.hand.intel,null);
+  assert.equal(state.hand.intel.length,0);
   assert.equal(state.clicks,0);
   resize(landscape);
   tap('cross');
@@ -607,7 +616,7 @@ test('竖屏启动只显示旋转提示，切回横屏后恢复原回合且不�
   assert.equal(state.modal,null);
   assert.equal(state.aiClicks,0);
   resize(landscape);
-  until(()=>state.phase==='player','横屏恢复后完成对方回合');
+  finishTurn(state,tap,until);
   assert.equal(state.aiClicks,1);
   assert.equal(state.clicks,1);
 });
@@ -624,6 +633,94 @@ test('封面叠牌可点击提前展开，查看说明时暂停，不影响开�
   assert.equal(debug().state.shuffle,paused);
   tap('close');
   tap('start');
-  assert.deepEqual(debug().state.hand.used,{});
+  assert.deepEqual(debug().state.hand.counts,{shield:1,cross:1,scan:1,skip:1});
   assert.equal(debug().state.hand.selected,null);
+});
+
+test('补给权重覆盖完整区间，每次只抽一次',()=>{
+  const totals={};
+  for(let i=0;i<10000;i++){
+    const card=cards.draw(()=>i/10000);
+    totals[card.id]=(totals[card.id]||0)+1;
+  }
+  assert.deepEqual(totals,{shield:1000,cross:1500,scan:4500,skip:3000});
+});
+
+test('前两次被击落各补一张，重复叠加，最后一架不抽，暂停不重复结算',()=>{
+  const {state,tap,step,until}=battle();
+  let draws=0;
+  state.drawRng=()=>{draws++;return .55;};
+  for(let i=1;i<=3;i++){
+    tap(emptyCell(state.match.enemy));
+    until(()=>state.aiClicks===i,'红狐落子');
+    if(i===1){tap('pause');step(25);tap('resume');}
+    until(()=>state.phase!=='ai','回合结束');
+    assert.equal(state.match.player.destroyed,i);
+    if(i<3) {
+      assert.equal(state.phase,'chest');
+      tap('chest');
+      assert.equal(state.chest.hits,0);
+      step(30);
+      tap('scan');tap(0);
+      assert.equal(state.clicks,i);
+      assert.equal(state.hand.selected,null);
+      tap('chest');tap('chest');
+      assert.equal(state.chest.hits,2);
+      assert.equal(draws,i-1);
+      tap('pause');step(15);tap('resume');
+      tap('chest');tap('chest');
+      assert.equal(state.chest.card.id,'scan');
+      assert.equal(state.hand.counts.scan,i);
+      tap('pause');step(120);tap('resume');
+      assert.equal(state.phase,'chest');
+      until(()=>state.phase==='player','开箱完成');
+      assert.equal(state.lastAi.reward.id,'scan');
+    }
+    assert.equal(draws,Math.min(2,i));
+    assert.equal(state.hand.counts.scan,1+Math.min(2,i));
+  }
+  assert.ok(state.over);
+  assert.equal(state.hand.supply,null);
+});
+
+test('护航拦截不抽牌，多点护航和侦察不会互相覆盖，重复点不耗牌',()=>{
+  const {state,tap,until}=battle();
+  const h=state.hand, own=state.match.player;
+  h.counts.shield=3;
+  h.counts.scan=2;
+  const noses=own.planes.map(p=>p.nose);
+  tap('shield');tap(noses[0]);tap('shield');tap(noses[0]);
+  assert.equal(h.counts.shield,2);
+  tap(noses[1]);
+  assert.deepEqual(own.shields,noses.slice(0,2));
+  tap('scan');tap(22);tap('scan');tap(22);
+  assert.equal(h.counts.scan,1);
+  tap(23);
+  assert.equal(h.intel.length,2);
+  state.match.rng=()=>(noses[0]+.5)/100;
+  state.drawRng=()=>assert.fail('拦截不触发补给');
+  tap(22);
+  until(()=>state.phase==='player','护航后继续');
+  assert.equal(h.intel.length,1);
+  assert.equal(h.intel[0].x,3);
+  assert.deepEqual(own.shields,[noses[1]]);
+  assert.deepEqual(own.retries,[noses[0]]);
+  assert.equal(model.fire(own,noses[1]%10,Math.floor(noses[1]/10)).state,'hit');
+  assert.equal(own.retries.length,2);
+  for (const n of noses.slice(0,2)) assert.equal(model.fire(own,n%10,Math.floor(n/10)).state,'destroy');
+  assert.equal(own.retries.length,0);
+});
+
+test('连续禁飞不会绕过对方回合，也不消耗第二张',()=>{
+  const {state,tap,until}=battle();
+  state.hand.counts.skip=2;
+  tap('skip');tap(1);tap('skip');tap(2);
+  assert.equal(state.hand.counts.skip,1);
+  assert.equal(state.clicks,1);
+  tap('skip');tap(2);
+  finishTurn(state,tap,until);
+  tap('skip');tap(3);
+  assert.equal(state.clicks,3);
+  assert.equal(state.phase,'player');
+  assert.equal(state.aiClicks,1);
 });

@@ -109,7 +109,7 @@ function newBoard() {
     nose: new Uint8Array(TOTAL),
     shots: new Uint8Array(TOTAL),
     planes: [],
-    shield: -1, retry: -1,
+    shields: [], retries: [],
     destroyed: 0
   };
 }
@@ -175,12 +175,13 @@ function createBoard(rng) {
 function fire(board, x, y) {
   if (x < 0 || x >= SIZE || y < 0 || y >= SIZE) return { ok: false, reason: 'bounds' };
   var i = index(x, y);
-  if (board.shots[i] && board.retry !== i) return { ok: false, reason: 'shot' };
-  var guarded = board.shield === i;
-  if (guarded) board.shield = -1;
-  if (board.retry === i) board.retry = -1;
+  var retry=board.retries.indexOf(i);
+  if (board.shots[i] && retry<0) return { ok: false, reason: 'shot' };
+  var slot=board.shields.indexOf(i), guarded=slot>=0;
+  if (guarded) board.shields.splice(slot,1);
+  if (retry>=0) board.retries.splice(retry,1);
   // 受保护的机头首次只记作击中，之后仍是合法目标。
-  if (guarded && board.nose[i]) board.retry = i;
+  if (guarded && board.nose[i]) board.retries.push(i);
   var owner = board.grid[i];
   if (!owner) {
     board.shots[i] = 1;
@@ -192,7 +193,8 @@ function fire(board, x, y) {
     return { ok: true, state: 'hit', plane: owner - 1 };
   }
   for (var k = 0; k < plane.cells.length; k++) {
-    if (board.shield === plane.cells[k]) board.shield = -1;
+    var shield=board.shields.indexOf(plane.cells[k]);
+    if (shield>=0) board.shields.splice(shield,1);
     board.shots[plane.cells[k]] = 3;
   }
   plane.alive = false;
@@ -225,10 +227,12 @@ function aiCandidates(board) {
     addNeighbor(cand, seen, board, x, y + 1);
     addNeighbor(cand, seen, board, x, y - 1);
   }
+  // 护航拦截后的可重试点与相邻格一起参与抽选，避免它被拖到整盘搜完。
+  if (board.retries.length) return cand.concat(board.retries);
   if (cand.length) return cand;
   var pool = [];
   for (i = 0; i < TOTAL; i++) {
-    if (board.shots[i] === 0 || board.retry === i) pool.push(i);
+    if (board.shots[i] === 0) pool.push(i);
   }
   return pool;
 }

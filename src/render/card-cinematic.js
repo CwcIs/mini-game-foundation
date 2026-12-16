@@ -31,7 +31,7 @@ function ribbon(v,s,fx,t,style,below) {
   var k=Math.min(b.cell/63,n/48);
   var y=b.y+n*(below ? 7.65 : 2.35);
   var entry=out(t/.19), exit=Math.pow(clamp((t-.73)/.27),2);
-  var id=fx.id, detail=id==='shield' ? '我方保护' : id==='scan' ? s.hand.intel.type :
+  var id=fx.id, detail=id==='shield' ? '我方保护' : id==='scan' ? s.hand.intel[s.hand.intel.length-1].type :
     id==='cross' ? '波及 '+fx.area.length+' 格' : '对手休战一轮';
   var index=cards.list.findIndex(function (card) { return card.id===id; });
   c.save();

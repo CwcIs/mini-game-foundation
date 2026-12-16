@@ -27,6 +27,11 @@ function room(v,l,s) {
   }
   c.fillStyle=ui.gradient(v,'shade',b.y,y-b.y,['rgba(8,5,12,.42)','rgba(15,6,8,.04)','rgba(3,23,23,.21)']);
   c.fillRect(b.x,b.y,b.w,y-b.y);
+  if (s.match) {
+    c.fillStyle='rgba(4,16,23,.39)';
+    c.fillRect(b.x,b.y,b.w,y-b.y);
+    return;
+  }
   for (var i=0;i<22;i++) {
     var t=(i*.283+s.elapsed/6400)%1;
     var x=b.x+((i*.618)%1)*b.w+12*Math.sin(t*6);
@@ -40,21 +45,11 @@ function room(v,l,s) {
 
 function plate(c,x,y,w,fox,active,loss) {
   var bright=fox ? '#FF9862' : '#6FF9E7';
-  var panel=fox ? '#66251B' : '#07525A';
-  var k=w/305;
   c.save();
-  c.translate(x,y);
-  c.scale(k,k);
-  fill(c,-151,-23,302,58,14,'#1F1012');
-  fill(c,-151,-27,302,56,14,active ? panel : '#292326');
-  edge(c,-150,-26,300,54,13,active ? brass : '#936545',3);
-  if (active) {
-    fill(c,-69,-28,138,4,2,bright);
-    art.spark(c,-126,0,10,bright);
-  } else art.disk(c,-126,0,5,brass);
-  ui.display(c,fox ? '红狐' : '白兔',-78,1,29,cream);
-  art.line(c,-24,-14,-24,14,2,'#A8855C');
-  for (var j=0;j<3;j++) art.icon(c,'plane',12+49*j,0,34,j<3-loss ? bright : '#75524B');
+  c.translate(x,y+23);
+  c.scale(w/330,w/330);
+  ui.display(c,fox ? '红狐' : '白兔',-91,0,30,active ? cream : '#C1CCBF');
+  for (var j=0;j<3;j++) art.icon(c,'plane',1+51*j,0,32,j<3-loss ? bright : '#4D5955');
   c.restore();
 }
 
@@ -120,7 +115,7 @@ function pointer(c,b,tip,p,enemy,time) {
 
 function header(v,s,l,review,guard,track) {
   var c=v.c, y=l.top+43, ai=s.phase==='ai';
-  var text=review ? '对局复盘' : s.over ? '对局结束' : track ? track.fired ? '红狐落子' : '红狐选点' :
+  var text=s.chest ? '空投补给' : review ? '对局复盘' : s.over ? '对局结束' : track ? track.fired ? '红狐落子' : '红狐选点' :
     ai ? '行动结算' : guard ? '部署护航' : '你的回合';
   var r=review ? l.back : l.pause;
   if (review) {
@@ -135,19 +130,12 @@ function header(v,s,l,review,guard,track) {
   }
   c.save();
   c.translate(375,y);
-  var k=l.wide ? 1.32 : .9;
-  c.scale(k,k);
-  fill(c,-113,-34,226,118,26,'rgba(26,12,13,.85)');
-  edge(c,-111,-32,222,114,24,brass,2);
-  ui.display(c,text,0,7,40,cream);
-  var msg=review ? '战局回顾' : guard || track ? '我方空域' : '敌方空域';
-  ui.label(c,msg,0,54,25,guard || track ? '#98EDDE' : '#FFB278');
-  if (ai) fill(c,-80,79,160*(1-s.aiTimer/s.aiDuration),5,2,brass);
+  fill(c,-206,-46,412,92,46,'rgba(7,21,26,.88)');
+  var msg=s.chest ? '双方可见' : review ? '战局回顾' : guard || track ? '我方空域' : '敌方空域';
+  ui.display(c,text,-89,1,39,cream);
+  art.line(c,11,-19,11,19,2,'#957C56');
+  ui.label(c,msg,96,1,31,guard || track ? '#98EDDE' : '#FFB278');
   c.restore();
-  var clockX=l.wide ? 375+l.distance : 375;
-  if (!l.wide) y+=117;
-  fill(c,clockX-63,y-22,126,45,22,'rgba(20,11,14,.84)');
-  ui.label(c,ui.formatTime(s.elapsed),clockX,y,27,cream);
 }
 
 function lobby(v,l,time,boost,fox) {

@@ -42,7 +42,7 @@ function quad(c,b,x,y,w,h,offset,color) {
   c.fill();
 }
 
-var sea=['#1C616B','#25727A'];
+var sea=['#286269','#2A696F'];
 var tile={
   m:['#D9D7C1','#B5AF95'], h:['#EB9A28','#B36412'],
   k:['#D94D35','#8A271C'], d:['#7D8881','#475453'],
@@ -55,17 +55,14 @@ function face(c,b,x,y,type,fleet,nose) {
   var palette=fleet || tile[type];
   var side=u ? '#144951' : palette[1];
   var top=u ? sea[(x+y)%2] : fleet && type==='n' ? palette[1] : palette[0];
-  var depth=blank ? .018 : u ? .083 : .125;
-  var pad=u || blank ? .04 : .022;
+  var depth=blank ? .018 : u ? .043 : .125;
+  var pad=u || blank ? .026 : .022;
   var a=x+pad, d=y+pad, w=1-pad*2;
   quad(c,b,a,d,w,w,0,side);
   quad(c,b,a,d,w,w-depth,0,top);
-  if (u && c.createLinearGradient) {
-    var light=c.createLinearGradient(p.x-n*.3,p.y-n*.48,p.x+n*.18,p.y+n*.38);
-    light.addColorStop(0,'rgba(178,247,226,.27)');
-    light.addColorStop(.4,'rgba(137,221,221,.10)');
-    light.addColorStop(1,'rgba(4,27,40,.18)');
-    quad(c,b,a+.014,d+.014,w-.028,w-depth-.028,0,light);
+  if (u) {
+    quad(c,b,a,d,w,.022,0,'rgba(206,255,241,.17)');
+    return;
   }
   if (blank) {
     art.disk(c,p.x,p.y,n*.095,'#75847F');
@@ -73,9 +70,7 @@ function face(c,b,x,y,type,fleet,nose) {
   }
   quad(c,b,a+.017,d+.015,w-.034,.033,0,'rgba(255,253,213,.42)');
   var cy=p.y-n*depth*.5;
-  if (u) {
-    art.disk(c,p.x,cy,n*.029,'rgba(237,249,212,.39)');
-  } else if (type==='n' || (type==='k' && nose)) {
+  if (type==='n' || (type==='k' && nose)) {
     art.disk(c,p.x,cy,n*.24,cream);
     art.disk(c,p.x,cy,n*.115,side);
   } else if (type==='h') {
@@ -178,6 +173,14 @@ function surface(c,b,data,own,reveal) {
     var fleet=own && (type==='p' || type==='n') ? board.FLEET[data.grid[i]-1] : null;
     face(c,b,i%10,Math.floor(i/10),type,fleet,type==='k' && data.nose[i]);
   }
+  // 整块棋盘共享一道柔光，避免每格重复高光。
+  if (c.createLinearGradient) {
+    var light=c.createLinearGradient(b.x,b.y,b.x+b.cell*3,b.y+(b.row || b.cell)*10);
+    light.addColorStop(0,'rgba(154,231,214,.18)');
+    light.addColorStop(.48,'rgba(88,161,159,.04)');
+    light.addColorStop(1,'rgba(0,21,28,.17)');
+    quad(c,b,0,0,10,10,0,light);
+  }
   for (var r=0;r<4;r++) {
     var corner=project(b,r%2 ? 10.13 : -.13,r<2 ? -.13 : 10.13);
     art.disk(c,corner.x,corner.y,b.cell*.064,brass);
@@ -259,9 +262,9 @@ function tracking(s) {
 
 function defense(c,b,s,track) {
   var p=track.point, m=center(b,p), n=b.row || b.cell;
-  var shield=s.match.player.shield;
-  if (shield>=0) {
-    var a=center(b,fromIndex(shield));
+  var shields=s.match.player.shields;
+  for (var i=0;i<shields.length;i++) {
+    var a=center(b,fromIndex(shields[i]));
     ring(c,a.x,a.y,n*.4,'#FFD26D');
     art.spark(c,a.x+n*.28,a.y-n*.28,8,'#FFD26D',ink);
   }
@@ -275,7 +278,7 @@ function defense(c,b,s,track) {
   }
   var result=track.fired ? (s.lastAi.state==='miss' ? '未中' : s.lastAi.state==='hit' ? '击中' : '击落') : '锁定';
   var text=track.lock>0 ? '对手'+result+'  '+board.coord(p) : '对手正在选点…';
-  if (track.fired && s.match.player.retry===s.aiPlan.index) text='护航生效 · 仅击中  '+board.coord(p);
+  if (track.fired && s.match.player.retries.indexOf(s.aiPlan.index)>=0) text='护航生效 · 仅击中  '+board.coord(p);
   return text;
 }
 

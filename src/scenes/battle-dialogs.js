@@ -74,7 +74,7 @@ function pause(g,s) {
   ui.modal(v,PAUSE,s.modalTime);
   ui.heading(c,'对局暂停',399);
   label(c,'第 '+(s.clicks+(s.phase==='ai' ? 0 : 1))+' 回合    ·    '+ui.formatTime(s.elapsed),375,477,32,T.blue);
-  label(c,'已击落 '+s.match.enemy.destroyed+' 架    /    损失 '+s.match.player.destroyed+' 架',375,527,26,T.sub);
+  label(c,'已击落 '+s.match.enemy.destroyed+' 架    /    损失 '+s.match.player.destroyed+' 架    ·    命中率 '+(s.clicks ? Math.round(s.hits*100/s.clicks)+'%' : '—'),375,527,26,T.sub);
   controls.settings(g,v,l);
   controls.toast(c,s.toast,397,s.toastTtl);
   ui.button(v,l.resume,'继续对战','main','play');

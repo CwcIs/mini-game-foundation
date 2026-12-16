@@ -62,6 +62,7 @@ function enter(g) {
     loadArt(g,'fleet');
     loadArt(g,'cabin');
     loadArt(g,'duel');
+    loadArt(g,'chest');
   }
   state = {
     time: 0, shuffle:hand.period-420, boost: 0, rulesOpen: false, note: '', ttl: 0,

@@ -72,32 +72,34 @@ function portrait(v,i,x,y,w,h,used) {
   edge(c,x,y,w,h,9,used ? '#607878' : gold,2);
 }
 
-var numbers=['I','II','III','IV'];
 function hand(v,s) {
   var c=v.c, h=s.hand;
   for (var i=0;i<cards.length;i++) {
-    var card=cards[i], r=s.layout[card.id], used=h.used[card.id];
+    var card=cards[i], r=s.layout[card.id], count=h.counts[card.id], used=!count;
+    var bonus=s.phase==='player' && h.supply && h.supply.card===card;
+    var pulse=bonus ? Math.sin(Math.PI*Math.min(1,h.supply.age/860)) : 0;
     var active=(h.peek || h.drag || h.selected)===card;
     var hover=!used && !s.modal && s.phase==='player' && ui.interaction(v.input,r);
     var zoom=r.w/164;
     var w=164, height=r.h/zoom, mid=w/2, tone=used ? '#395656' : colors[i];
     var dealt=Math.max(0,1-(s.elapsed-i*45)/300);
-    var lift=active ? 22 : hover ? 14 : 0;
+    var lift=active ? 22 : hover ? 14 : 18*pulse;
     c.save();
-    if (s.phase==='ai') c.globalAlpha=.65;
+    if (used) c.globalAlpha=.45;
+    else if (s.phase==='ai') c.globalAlpha=.65;
     c.translate(r.x+r.w/2,r.y+r.h/2-lift+Math.min(1,dealt)*Math.min(1,dealt)*36);
     c.scale(zoom,zoom);
     c.rotate(active ? 0 : (i-1.5)*.067);
     c.translate(-mid,-height/2);
     fill(c,0,7,w,height,14,'rgba(0,11,14,.65)');
-    if (active) {
+    if (active || pulse>0) {
       edge(c,-2,-2,w+4,height+4,16,'#FEC651',6);
       edge(c,-6,-6,w+12,height+12,20,'rgba(255,204,97,.29)',4);
     }
     fill(c,0,0,w,height,14,used ? '#536461' : '#E4B059');
     fill(c,3,3,w-6,height-6,12,used ? '#203B3B' : ivory);
     edge(c,7,7,w-14,height-14,9,used ? '#6B7F79' : '#B58644',1.7);
-    var ph=Math.min(108,height-87);
+    var ph=height-58;
     portrait(v,i,9,9,w-18,ph,used);
     if (active && !used && c.clip) {
       // 选中的金箔反光只扫过画面，不降低文字对比度。
@@ -112,26 +114,12 @@ function hand(v,s) {
         c.restore();
       }
     }
-    var line=9+ph;
-    // 牌序压印放在画框下沿，避免遮挡兔子面部。
-    if (height>=204) {
-      art.disk(c,mid,line,17,gold);
-      art.disk(c,mid,line,14,tone);
-      ui.display(c,numbers[i],mid,line,17,ivory);
-      art.line(c,20,line+12,mid-23,line+12,1.5,gold);
-      art.line(c,mid+23,line+12,w-20,line+12,1.5,gold);
+    if (count>1 || pulse>0) {
+      art.disk(c,w-19,18,22,gold);
+      art.disk(c,w-19,18,19,ink);
+      ui.label(c,pulse>.1 ? '+1' : '×'+count,w-19,18,21,ivory);
     }
-    if (height<204) {
-      art.disk(c,19,19,17,gold);
-      art.disk(c,19,19,15,tone);
-      ui.display(c,numbers[i],19,19,17,ivory);
-    }
-    var ty=height>=204 ? line+18+(height-line-58)/2 : line+(height-line-42)/2;
-    ui.display(c,card.name,mid,ty,height<204 ? 28 : 32,used ? '#ADBEB3' : ink);
-    art.spark(c,26,ty,5,used ? '#708784' : gold);
-    art.spark(c,w-26,ty,5,used ? '#708784' : gold);
-    fill(c,11,height-42,w-22,32,7,tone);
-    ui.label(c,used ? '已使用' : active && !h.drag && !h.peek ? '点击取消' : card.effect,mid,height-26,22,used ? '#B7C5B9' : ivory);
+    ui.display(c,used ? '已用完' : card.name,mid,height-27,28,used ? '#B7C5B9' : ink);
     c.restore();
   }
 }

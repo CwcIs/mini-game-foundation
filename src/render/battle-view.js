@@ -12,6 +12,7 @@ var label = ui.label, fill = draw.fillRoundRect, edge=draw.strokeRoundRect;
 var ink='#103D41', red='#B63727', gold='#EBC17D', paper='#FFF3D9';
 var outcome={ hit:'击中', miss:'未中', destroy:'击落' };
 
+var chest=require('./chest');
 var duel=require('./duel');
 function layout(g) {
   var vp=g.viewport, top=vp.safeTop;
@@ -20,16 +21,17 @@ function layout(g) {
   var side=(span-size-160)/2;
   var dist=(span-side-44)/2;
   var l={wide:true,top:top,distance:dist,seat:614,plate:Math.min(420,side*.95),
-    actorWidth:Math.min(492,side),line:737,foot:967};
-  l.board={x:375-size/2,y:244,cell:size/10,row:66,h:660};
-  var width=Math.min(side-48,368);
-  l.own={x:375-dist-width/2,y:796,cell:width/10,paper:true};
+    actorWidth:Math.min(425,side*.9),line:788,foot:953};
+  l.board={x:375-size/2,y:186,cell:size/10,row:70,h:700};
+  var width=Math.min(side-92,292);
+  l.own={x:375-dist-width/2,y:850,cell:width/10,paper:true};
   var cw=Math.min(198,(size+14)/4);
   for (var i=0;i<4;i++) {
     var dx=i-1.5;
     l[cards.list[i].id]=ui.rect(375+dx*(cw+14)-cw/2,1004+dx*dx*11,cw,243);
   }
-  l.pause=ui.rect(333-dist,top,84,84);
+  l.chest=chest.layout();
+  l.pause=ui.rect(395-span/2,top,110,110);
   l.back=ui.rect(285-dist,top,176,70);
   l.own.cache=board.makeCache(g,l.own);
   l.board.cache=board.makeCache(g,l.board);
@@ -40,15 +42,17 @@ function footer(c,s,y,review) {
   var card=s.hand.drag || s.hand.selected;
   var text=review ? '机头  ●     机身  ▰     未中  ·     击中  ✦     击落  ×' :
     card && (s.hand.drag || !s.noticeTtl) ? card.hint :
-    s.noticeTtl>0 ? s.notice : '点选敌方坐标   ·   长按看牌，拖至棋盘使用';
-  label(c,text,375,y,26,s.noticeTtl || card ? '#FFDA91' : paper);
+    s.noticeTtl>0 ? s.notice : '';
+  if (!text) return;
+  label(c,text,375,y,29,s.noticeTtl || card ? '#FFDA91' : paper);
 }
 
 var cinematic=require('./card-cinematic');
 
 function overlays(v,s,b,aim,guard) {
-  var c=v.c, h=s.hand, intel=h.intel, n=b.row || b.cell;
-  if (intel && !guard) {
+  var c=v.c, h=s.hand, n=b.row || b.cell;
+  for (var j=0;!guard && j<h.intel.length;j++) {
+    var intel=h.intel[j];
     var origin=table.center(b,intel), x=origin.x, y=origin.y;
     fill(c,x-n/2+2,y-n/2+2,n-4,n-4,6,'#285B87');
     label(c,intel.type,x,y,Math.floor(n*.39),paper);
@@ -68,7 +72,7 @@ function overlays(v,s,b,aim,guard) {
     var tone=guard ? '#07635C' : card.id==='scan' ? '#1B5884' : card.id==='skip' ? '#713B66' : red;
     var cross=card.id==='cross';
     var points=cross ? cards.area(target,aim) : [aim];
-    var valid=cross ? points.length>0 : !used;
+    var valid=cross ? points.length>0 : !cards.invalid(h,target,card.id,aim.y*10+aim.x);
     for (var j=0;j<points.length;j++) {
       var point=points[j];
       if (valid) table.highlight(c,b,point,tone);
@@ -77,6 +81,7 @@ function overlays(v,s,b,aim,guard) {
     if (v.input.primary.down) {
       var tx=Math.max(148,Math.min(602,cx));
       var ty=cy-n*(cross && aim.y>0 ? 1.5 : .5)-44;
+      if (ty<b.y) ty=cy+n*(cross ? 1.5 : .5)+44;
       fill(c,tx-116,ty-32,232,64,15,valid ? tone : red);
       edge(c,tx-116,ty-32,232,64,15,gold,2);
       stamps.emblem(c,card.id,tx-81,ty,.64,tone);
@@ -89,8 +94,9 @@ function overlays(v,s,b,aim,guard) {
       var ax=Math.max(133,Math.min(617,pos.x));
       var text=board.coord(aim)+(used ? ' 已点过' : '');
       var width=used ? 176 : 96;
-      fill(c,ax-width/2,pos.y-112,width,52,12,ink);
-      label(c,text,ax,pos.y-86,26,paper);
+      var tipY=pos.y+(aim.y===0 ? 86 : -86);
+      fill(c,ax-width/2,tipY-26,width,52,12,ink);
+      label(c,text,ax,tipY,26,paper);
     }
   }
 }
@@ -117,39 +123,48 @@ function mainBoard(v,s,l,review,guard,track,aim,tip) {
 
 function fleet(v,s,l,review) {
   var c=v.c,b=l.own,data=s.match.player,w=b.cell*10;
-  var h=s.hand;
   fill(c,b.x-6,b.y-6,w+12,w+12,6,'#0B2125');
   edge(c,b.x-5,b.y-5,w+10,w+10,6,gold,2);
   board.paint(c,b,data,true,false,s.aiClicks);
   if (!review) board.pulse(c,b,s.lastAi);
-  var a=data.shield;
-  var shield=a>=0 ? '护航 '+board.coord({x:a%10,y:Math.floor(a/10)}) : '';
-  if (a>=0) {
+  var shield=data.shields.length ? '护航 '+data.shields.map(function (i) {
+    return board.coord({x:i%10,y:Math.floor(i/10)});
+  }).join(' ') : '';
+  for (var k=0;k<data.shields.length;k++) {
+    var a=data.shields[k];
     var x=b.x+(a%10+.5)*b.cell, cy=b.y+(Math.floor(a/10)+.5)*b.cell;
     art.disk(c,x,cy,11,ink);
     stamps.emblem(c,'shield',x,cy,.27,ink);
   }
-  var count=4-Object.keys(h.used).length;
-  var stats='开火 '+s.clicks+' 次   ·   命中率 '+(s.clicks ? Math.round(s.hits*100/s.clicks)+'%' : '—');
-  var last=s.lastPlayer;
-  var reply=last && last.skipped ? '禁飞跳过' : s.phase==='ai' && !s.aiPlan.fired ? '选点中' :
-    s.lastAi ? board.coord(s.lastAi)+'  '+outcome[s.lastAi.state] : '待命';
-  var center=b.x+w/2, right=375+l.distance;
-  ui.display(c,'我方布阵',center,l.line,36,gold);
-  label(c,shield || '剩余飞机   '+(3-data.destroyed)+' / 3',center,b.y+w+54,32,paper);
-  ui.display(c,'行动记录',right,l.line,36,gold);
-  var lines=[last ? board.coord(last)+'  '+outcome[last.state] : '待命',reply];
-  var names=['白兔','红狐'];
-  for (var j=0;j<2;j++) {
-    var y=841+j*93;
-    fill(c,right-178,y-39,356,78,15,'rgba(3,16,22,.68)');
-    label(c,names[j],right-113,y,32,j ? '#FFAE7F' : '#71E9D5');
-    label(c,lines[j],right+49,y,32,paper);
+  var last=s.lastPlayer, center=b.x+w/2, right=375+l.distance;
+  label(c,shield || '我方布阵',center,l.line,30,shield ? gold : '#C1D8CE');
+  var selected=s.hand.drag || s.hand.selected;
+  if (selected && !review) {
+    stamps.emblem(c,selected.id,right,874,.95,ink);
+    ui.display(c,selected.name,right,965,39,gold);
+    label(c,'再点手牌取消',right,1040,29,'#B5CEC6');
+    return;
   }
-  label(c,stats,right,1040,27,gold);
-  art.line(c,right-144,1099,right+144,1099,2,'#93744D');
-  label(c,review ? '对局复盘' : '剩余道具   '+count+' / 4',right,1169,31,paper);
-  if (review) ui.display(c,stats,375,1120,42,gold);
+  if (s.lastAi && s.lastAi.reward && !last.skipped && s.phase!=='ai') {
+    label(c,'白兔获得「'+s.lastAi.reward.name+'」',right,1120,30,gold);
+  }
+  if (!last) {
+    label(c,'击落三架敌机',right,889,35,paper);
+    label(c,'点选棋格寻找机头',right,957,29,'#B5CEC6');
+    label(c,'长按看牌 · 拖动使用',right,1007,29,'#B5CEC6');
+    return;
+  }
+  var waiting=s.phase==='ai' && !s.aiPlan.fired;
+  var reply=last.skipped ? '跳过' : waiting ? '选点中' : s.lastAi ? board.coord(s.lastAi)+'   '+outcome[s.lastAi.state] : '—';
+  label(c,'最近行动',right,l.line,30,'#C1D8CE');
+  var lines=[board.coord(last)+'   '+outcome[last.state],reply];
+  for (var j=0;j<2;j++) {
+    var y=913+j*99;
+    label(c,j ? '红狐' : '白兔',right-102,y,32,j ? '#FFAE7F' : '#71E9D5');
+    label(c,lines[j],right+55,y,33,paper);
+  }
+  art.line(c,right-136,962,right+136,962,2,'rgba(226,208,174,.29)');
+  if (review) ui.display(c,'开火 '+s.clicks+' 次   ·   命中率 '+Math.round(s.hits*100/s.clicks)+'%',375,1120,42,gold);
 }
 
 function render(s) {
@@ -159,12 +174,16 @@ function render(s) {
   var track=review ? null : table.tracking(s);
   var aim=!s.modal && !s.hand.fx && s.phase==='player' && s.aim;
   var tip=duel.stage(v,s,l,track,aim);
-  duel.header(v,s,l,review,guard,track);
+  if (!s.chest) duel.header(v,s,l,review,guard,track);
   mainBoard(v,s,l,review,guard,track,aim,tip);
   fleet(v,s,l,review);
   if (!review) {
     stamps.hand(v,s);
     cinematic.render(v,s);
+    if (s.chest) {
+      chest.render(v,s);
+      duel.header(v,s,l,review,guard,track);
+    }
     if (s.hand.peek) stamps.inspect(v,s);
     if (s.hand.drag && !s.aim) {
       var pointer=v.input.primary;
