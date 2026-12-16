@@ -55,7 +55,7 @@ function boot(options) {
   var config = loadConfig(platform.name);
 
   var logger = new Logger(platform, { level: opts.logLevel || 'info' });
-  var viewport = new Viewport(platform, { design: DESIGN });
+  var viewport = new Viewport(platform, { design: DESIGN, landscape: config.game.deviceOrientation==='landscape' });
   var input = new Input(platform, viewport, logger);
   var storage = new Storage(platform, logger);
 
@@ -86,6 +86,7 @@ function boot(options) {
     launch: platform.launchOptions()
   };
 
+  app.orientationScreen = require("src/render/rotate.js");
   app.setContext(g);
   app.register('boot', require("src/scenes/boot.js"));
   app.register('home', require("src/scenes/home.js"));
@@ -361,12 +362,13 @@ __registry["src/core/viewport.js"] = function(module, exports, require){
 
 /**
  * 屏幕适配：设计坐标系 ⇄ 屏幕坐标系。SPEC-R5.1 R5.2 R5.3
- * 业务代码只用设计坐标（750 × 1334 竖屏），不做任何 dpr 运算。
+ * 业务代码只用设计坐标（以 375,667 为中心，横屏向两侧展开），不做任何 dpr 运算。
  */
 
 function Viewport(platform, options) {
   var opts = options || {};
   this.platform = platform;
+  this.landscape = !!opts.landscape;
   this.design = opts.design || { width: 750, height: 1334 };
   this.scale = 1;
   this.offsetX = 0;
@@ -408,6 +410,23 @@ Viewport.prototype.update = function () {
   var top = Math.max(this.insets.top, (capsule || info.statusBarHeight || 0) / this.scale);
   this.safeTop = Math.max(0, (top || 88) - dy);
   this.safeBottom = Math.max(0, (this.insets.bottom || 48) - dy);
+  this.rotateRequired=this.landscape && this.screenWidth<=this.screenHeight;
+  if (this.landscape && !this.rotateRequired) {
+    // 先扣除刘海、系统胶囊和底部手势区，再按横屏内容区居中。
+    var left=raw.left || 0, right=raw.right || 0;
+    var upper=Math.max(raw.top || 0, capsule || info.statusBarHeight || 0);
+    var lower=raw.bottom || 0;
+    var w=this.screenWidth-left-right, h=this.screenHeight-upper-lower;
+    this.scale=Math.min(w/1760,h/1334);
+    this.playWidth=w/this.scale;
+    this.offsetX=left+w/2-375*this.scale;
+    this.offsetY=upper+h/2-667*this.scale;
+    this.safeTop=42;
+    this.safeBottom=38;
+    this.insets={left:left/this.scale,right:right/this.scale,top:upper/this.scale,bottom:lower/this.scale};
+    this.bounds={x:-this.offsetX/this.scale,y:-this.offsetY/this.scale,
+      w:this.screenWidth/this.scale,h:this.screenHeight/this.scale};
+  } else this.playWidth=1760;
   return this;
 };
 
@@ -723,6 +742,10 @@ App.prototype.setScene = function (name, params) {
 App.prototype._update = function (dt) {
   if (!this.current) return;
   try {
+    if (this.viewport.rotateRequired && this.currentName!=='boot') {
+      this.input.reset();
+      return;
+    }
     if (this.current.update) this.current.update(dt, this.g);
   } catch (err) {
     this.logger.error('场景 update 异常', this.currentName, err && err.message);
@@ -745,6 +768,10 @@ App.prototype.render = function () {
   ctx.fillStyle = '#aeeaff';
   ctx.fillRect(0, 0, canvasW, canvasH);
   this.viewport.apply(ctx);
+  if (this.viewport.rotateRequired && this.orientationScreen) {
+    this.orientationScreen(this.g);
+    return;
+  }
   if (this.current && this.current.render) {
     try {
       this.current.render(this.g);
@@ -1557,6 +1584,46 @@ Save.SCHEMA_VERSION = SCHEMA_VERSION;
 module.exports = Save;
 
 };
+__registry["src/render/rotate.js"] = function(module, exports, require){
+'use strict';
+
+var ui=require("src/render/ui.js");
+var art=require("src/render/icons.js");
+var draw=require("src/render/draw.js");
+
+module.exports=function (g) {
+  var v=g.viewport,c=g.app.ctx2d,b=v.bounds;
+  var img=g.illustrations && g.illustrations.cabin;
+  c.save();
+  c.fillStyle='#072A2D';
+  c.fillRect(b.x,b.y,b.w,b.h);
+  if (img && c.drawImage) {
+    var w=b.h*img.width/img.height;
+    c.drawImage(img,375-w/2,b.y,w,b.h);
+  }
+  c.fillStyle='rgba(6,15,24,.57)';
+  c.fillRect(b.x,b.y,b.w,b.h);
+  draw.fillRoundRect(c,69,380,612,574,40,'rgba(9,31,35,.94)');
+  draw.strokeRoundRect(c,78,389,594,556,34,'#DAAD63',3);
+  ui.wings(c,375,427,36,.86);
+  art.star(c,375,427,24);
+  c.translate(375,632);
+  c.rotate(-.12);
+  draw.strokeRoundRect(c,-128,-73,256,146,24,'#FFECC6',9);
+  art.icon(c,'plane',0,0,81,'#81E6CB');
+  art.disk(c,106,0,6,'#FFECC6');
+  c.beginPath();
+  c.arc(0,0,166,-1.81,-.34);
+  c.lineWidth=7;
+  c.strokeStyle='#F7C267';
+  c.stroke();
+  art.polygon(c,159,-46,1,[-25,-13,12,-24,2,12],'#F7C267');
+  c.restore();
+  ui.display(c,'请横屏游玩',375,782,57,'#FFF2D4');
+  ui.label(c,g.app.currentName==='battle' ? '对局已暂停，横屏后继续' : '旋转设备或将窗口拉宽',375,866,30,'#F4C680');
+};
+
+};
 __registry["src/scenes/boot.js"] = function(module, exports, require){
 'use strict';
 
@@ -1613,11 +1680,11 @@ __registry["src/scenes/home.js"] = function(module, exports, require){
 'use strict';
 
 /* 《起飞吧！机长》首页。插画载入与本地存档、按钮响应互不阻塞。SPEC-R5.3 R5.4 */
-var draw = require("src/render/draw.js");
+var hand = require("src/render/home-hand.js");
 var ui = require("src/render/ui.js");
 var duel = require("src/render/duel.js");
-var stamps = require("src/render/card-view.js");
 var art = require("src/render/icons.js");
+var flightTitle = require("src/render/flight-title.js");
 var controls = require("src/scenes/controls.js");
 var guide = require("src/scenes/guide.js");
 var state = null;
@@ -1638,19 +1705,18 @@ function loadArt(g,key) {
 function layout(g) {
   state.view = ui.view(g);
   var vp = g.viewport;
-  var top=vp.safeTop-Math.min(90,Math.max(0,-vp.bounds.y-vp.insets.top));
-  var end=1334-vp.safeBottom+Math.min(104,Math.max(0,-vp.bounds.y-vp.insets.bottom))-36;
-  var wide=vp.bounds.w>=1540;
+  var top=vp.safeTop;
+  var end=1334-vp.safeBottom-36;
   var room=end-top;
-  var seat=end-(wide ? 471 : 493);
-  var width=wide ? Math.min(600,(vp.bounds.w-570)/2,room*.46) : Math.min(373,(seat-top-154)*.9);
-  var gap=wide ? Math.min(765,(vp.bounds.w-width)/2-30) : 185;
-  var logo=wide ? 960 : 720;
+  var seat=end-471;
+  var width=Math.min(560,(vp.playWidth-790)/2,room*.46);
+  var gap=Math.min(849,(vp.playWidth-width)/2-18);
   var l={
-    seat:seat, wide:wide, distance:gap, actorWidth:width,
-    title:ui.rect(389-logo/2,top+50,logo,logo/4.5),
+    fan:hand.layout(vp,seat),
+    seat:seat, wide:true, distance:gap, actorWidth:width,
+    titleY:top+110,
     start:ui.rect(112,end-244,526,112),
-    stats:ui.rect(63,end-403,624,128),
+    stats:ui.rect(63,end-380,624,128),
     pilot:ui.rect(375-gap-width/2,seat-width*1.1,2*gap+width,width*1.1)
   };
   duel.init(g,l);
@@ -1672,7 +1738,7 @@ function enter(g) {
     loadArt(g,'duel');
   }
   state = {
-    time: 0, boost: 0, rulesOpen: false, note: '', ttl: 0,
+    time: 0, shuffle:hand.period-420, boost: 0, rulesOpen: false, note: '', ttl: 0,
     stats: [
       ['对战场次',String(data.games || 0)],
       ['胜率',data.games ? Math.round(data.wins*100/data.games)+'%' : '—'],
@@ -1694,6 +1760,7 @@ function update(dt,g) {
     return;
   }
   state.time += dt;
+  state.shuffle+=dt;
   state.boost = Math.max(0,state.boost-dt);
   if (!p) return;
   if (ui.clicked(l.start,p) || ui.clicked(l.placement,p)) {
@@ -1707,6 +1774,13 @@ function update(dt,g) {
     state.guide = guide.open();
     state.ttl = 0;
     g.input.reset();
+  } else if (ui.clicked(l.fan,p)) {
+    // 叠好后点牌可直接展开。
+    var phase=state.shuffle%hand.period;
+    if (phase>=hand.ready) {
+      state.shuffle+=hand.period-phase;
+      g.audio.cue('tap');
+    }
   } else if (ui.clicked(l.pilot,p)) {
     state.boost = 550;
     state.fox=p.x>375;
@@ -1717,41 +1791,9 @@ function update(dt,g) {
   }
 }
 
-function graphics(g, c, l) {
-  var image = g.illustrations;
-  var title = l.title;
-  var gold='#F2C678';
-  var ey=title.y-13;
-  c.save();
-  ui.wings(c,375,ey,35,1.08,gold);
-  art.star(c,375,ey,27);
-  art.line(c,124,ey,253,ey,1.6,gold);
-  art.line(c,497,ey,626,ey,1.6,gold);
-  c.restore();
-  if (image.title && c.drawImage) c.drawImage(image.title,title.x,title.y,title.w,title.h);
-  else ui.label(c,'起飞吧！机长',375,title.y+76,94,'#FFF2CE','bold','center','#10363A',9);
-  var lift=Math.sin(Math.PI*state.boost/550);
-  c.save();
-  c.translate(375,l.seat+(l.wide ? -128 : 7));
-  var k=l.wide ? 1.47 : .82;
-  c.scale(k,k);
-  for (var i=0;i<4;i++) {
-    c.save();
-    var side=i-1.5;
-    var w=116;
-    c.translate(side*86,side*side*12-lift*(4-i)*10);
-    c.rotate(side*(.18+.05*lift));
-    draw.fillRoundRect(c,-w/2,-85,w,141,10,'#482418');
-    draw.fillRoundRect(c,-w/2,-91,w,141,10,'#FFE5A2');
-    draw.strokeRoundRect(c,-w/2+4,-87,w-8,133,7,'#A35224',2);
-    stamps.portrait(state.view,i,-w/2+8,-82,w-16,94,false);
-    var id=['shield','cross','scan','skip'][i];
-    var tone=['#087D78','#BD4833','#285B87','#75436A'][i];
-    art.disk(c,0,26,18,tone);
-    stamps.emblem(c,id,0,26,.41,tone);
-    c.restore();
-  }
-  c.restore();
+function graphics(l) {
+  flightTitle(state.view,l,state.time);
+  hand.render(state.view,l.fan,state.shuffle);
 }
 
 function stats(c,l) {
@@ -1773,7 +1815,7 @@ function render(g) {
   var v = state.view, c = v.c, l = state.layout;
   var y = l.stats.y-46;
   duel.lobby(v,l,state.time,state.boost,state.fox);
-  graphics(g,c,l);
+  graphics(l);
   ui.wings(c,l.start.x+l.start.w/2,l.start.y+56,268,1.05);
   stats(c,l);
   ui.button(v,l.start,'开始对战','main','play',state.rulesOpen);
@@ -2030,7 +2072,7 @@ function endGame(g,win) {
   state.over = true;
   state.win = win;
   state.phase = 'over';
-  state.overlayDelay = 700;
+  state.overlayDelay = state.hand.fx ? cards.duration+100 : 700;
   var data = g.save.data || g.save.load();
   var ms = Math.round(state.elapsed);
   var accuracy = state.clicks ? state.hits/state.clicks : 0;
@@ -2088,7 +2130,7 @@ function draggedCard(pointer) {
 }
 
 function consume(g,id,p,area) {
-  state.hand.fx={id:id,cell:p,area:area,at:state.elapsed};
+  state.hand.fx={id:id,cell:p,area:area,age:0};
   g.audio.cue(id);
   if (id==='shield' || id==='scan') controls.vibrate(g,'light');
   state.hand.used[id]=true;
@@ -2137,7 +2179,7 @@ function playCell(g,p) {
   var down = res.state === 'destroy';
   var message = down ? '击落一架！' : (res.state === 'hit' ? '击中机身，继续找机头' : '未中');
   if (cross) message='十字 '+res.count+' 格 · 击中 '+res.hits+' 格 · 击落 '+res.down+' 架';
-  state.aiDuration = down ? 1930 : 1780;
+  state.aiDuration = cross ? cards.duration+1420 : down ? 1930 : 1780;
   notice(board.coord(p)+'  ·  '+message,state.aiDuration);
   g.audio.cue(res.state);
   if (res.state !== 'miss') controls.vibrate(g,down ? 'medium' : 'light');
@@ -2200,6 +2242,13 @@ function update(dt,g) {
     g.audio.cue('tap');
     dialogs.show(g,state,'pause');
     return;
+  }
+  // 胜负已定后 elapsed 停止计时，过场仍需播完。暂停则两者同时冻结。
+  if (hand.fx) {
+    hand.fx.age+=dt;
+    var pressed=g.input.primary;
+    var nextAction=p || (pressed.down && !ui.contains(state.layout.pause,pressed.startX,pressed.startY));
+    if (Math.round(hand.fx.age)>=cards.duration || (state.phase==='player' && nextAction)) hand.fx=null;
   }
   if (state.noticeTtl > 0) state.noticeTtl -= dt;
   if (state.lastPlayer && state.lastPlayer.ttl > 0) state.lastPlayer.ttl -= dt;
@@ -2559,7 +2608,17 @@ __registry["src/platform/h5.js"] = function(module, exports, require){
  */
 
 var tryCall = require("src/platform/safe.js").tryCall;
-var FALLBACK_INSET_TOP = 0;
+var safeProbe;
+function safeInsets() {
+  if (!safeProbe) {
+    safeProbe=document.createElement('div');
+    safeProbe.style.cssText='position:fixed;visibility:hidden;pointer-events:none;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)';
+    document.body.appendChild(safeProbe);
+  }
+  var style=window.getComputedStyle(safeProbe);
+  return {top:parseFloat(style.paddingTop)||0,left:parseFloat(style.paddingLeft)||0,
+    right:parseFloat(style.paddingRight)||0,bottom:parseFloat(style.paddingBottom)||0};
+}
 
 function create() {
   var canvasEl = null;
@@ -2614,8 +2673,8 @@ function create() {
       width: width,
       height: height,
       dpr: window.devicePixelRatio || 1,
-      insets: { top: FALLBACK_INSET_TOP, bottom: 0, left: 0, right: 0 },
-      statusBarHeight: FALLBACK_INSET_TOP,
+      insets: safeInsets(),
+      statusBarHeight: 0,
       menu: null,
       platform: 'h5',
       system: navigator.userAgent || '',
@@ -3203,7 +3262,7 @@ __registry["src/config-data.js"] = function(module, exports, require){
 
 module.exports = {
   "gameBase": {
-    "deviceOrientation": "portrait",
+    "deviceOrientation": "landscape",
     "showStatusBar": false,
     "networkTimeout": {
       "request": 8000,
@@ -3281,106 +3340,6 @@ module.exports = {
     "retries": 2,
     "maxConcurrent": 4
   }
-};
-
-};
-__registry["src/render/draw.js"] = function(module, exports, require){
-'use strict';
-
-/**
- * 纯绘制工具（无状态、无平台依赖）。SPEC-R2.4 R5.4
- * 不创建任何每帧新对象；渐变等昂贵对象由场景自行缓存。
- */
-
-var THEME = {
-  bg: '#072C33',
-  panel: '#FFF2D5',
-  panelEdge: '#B88542',
-  text: '#103537',
-  sub: '#46605B',
-  accent: '#CE452D',
-  accentDeep: '#A32E23',
-  accentSoft: '#F6D9B7',
-  blue: '#126263',
-  ice: '#D6E3CE',
-  ok: '#09665C',
-  warn: '#FFB427',
-  danger: '#A32E23'
-};
-
-function pathRoundRect(ctx, x, y, w, h, r) {
-  var radius = Math.min(r, w / 2, h / 2);
-  ctx.beginPath();
-  ctx.moveTo(x + radius, y);
-  ctx.lineTo(x + w - radius, y);
-  ctx.arcTo(x + w, y, x + w, y + radius, radius);
-  ctx.lineTo(x + w, y + h - radius);
-  ctx.arcTo(x + w, y + h, x + w - radius, y + h, radius);
-  ctx.lineTo(x + radius, y + h);
-  ctx.arcTo(x, y + h, x, y + h - radius, radius);
-  ctx.lineTo(x, y + radius);
-  ctx.arcTo(x, y, x + radius, y, radius);
-  ctx.closePath();
-}
-
-function fillRoundRect(ctx, x, y, w, h, r, fill) {
-  pathRoundRect(ctx, x, y, w, h, r);
-  ctx.fillStyle = fill;
-  ctx.fill();
-}
-
-function strokeRoundRect(ctx, x, y, w, h, r, stroke, lineWidth) {
-  pathRoundRect(ctx, x, y, w, h, r);
-  ctx.strokeStyle = stroke;
-  ctx.lineWidth = lineWidth || 2;
-  ctx.stroke();
-}
-
-/* 字体只列确定存在的系统字族：-apple-system 这类专有 token 在部分端会被整串判无效 */
-var FONT_STACK = '"PingFang SC", "Microsoft YaHei", "Helvetica Neue", sans-serif';
-
-function fontOf(size, weight) {
-  return (weight || 'normal') + ' ' + (size || 30) + 'px ' + FONT_STACK;
-}
-
-/**
- * 先设字体再量宽：measureText 用的是当前 ctx.font，量之前必须切到目标字号。
- */
-function textWidth(ctx, content, size, weight) {
-  ctx.font = fontOf(size, weight);
-  return ctx.measureText(String(content)).width;
-}
-
-function text(ctx, content, x, y, options) {
-  var opts = options || {};
-  var size = opts.size || 30;
-  ctx.font = fontOf(size, opts.weight);
-  ctx.fillStyle = opts.color || THEME.text;
-  ctx.textAlign = opts.align || 'left';
-  ctx.textBaseline = opts.baseline || 'middle';
-  ctx.fillText(String(content), x, y);
-}
-
-function badge(ctx, label, x, y, options) {
-  var opts = options || {};
-  var size = opts.size || 22;
-  var padX = 18;
-  var h = size + 20;
-  var width = textWidth(ctx, label, size) + padX * 2;
-  fillRoundRect(ctx, x, y, width, h, h / 2, opts.fill || 'rgba(62,166,255,0.14)');
-  text(ctx, label, x + width / 2, y + h / 2, { size: size, color: opts.color || THEME.accent, align: 'center' });
-  return width;
-}
-
-module.exports = {
-  THEME: THEME,
-  fontOf: fontOf,
-  pathRoundRect: pathRoundRect,
-  fillRoundRect: fillRoundRect,
-  strokeRoundRect: strokeRoundRect,
-  text: text,
-  textWidth: textWidth,
-  badge: badge
 };
 
 };
@@ -3543,6 +3502,330 @@ module.exports = {
   view: view, gradient: gradient, label: label, panel: panel, button: button, modal: modal,
   display: display, wings: wings, heading: heading, formatTime: formatTime
 };
+
+};
+__registry["src/render/icons.js"] = function(module, exports, require){
+'use strict';
+
+/* 原生 Canvas 图标，尺寸按外接框指定，避免各平台 emoji 字形差异。 */
+var draw = require("src/render/draw.js");
+var round = draw.fillRoundRect;
+
+function disk(c, x, y, r, color) {
+  c.beginPath();
+  c.arc(x, y, r, 0, 2 * Math.PI);
+  c.fillStyle = color;
+  c.fill();
+}
+
+function line(c, x, y, tx, ty, width, color) {
+  c.beginPath();
+  c.moveTo(x, y);
+  c.lineTo(tx, ty);
+  c.lineWidth = width;
+  c.lineCap = 'round';
+  c.strokeStyle = color;
+  c.stroke();
+}
+
+function polygon(c, x, y, scale, points, fill, stroke, width) {
+  c.beginPath();
+  c.moveTo(x + points[0] * scale, y + points[1] * scale);
+  for (var i = 2; i < points.length; i += 2) {
+    c.lineTo(x + points[i] * scale, y + points[i + 1] * scale);
+  }
+  c.closePath();
+  c.lineJoin = 'round';
+  if (fill) {
+    c.fillStyle = fill;
+    c.fill();
+  }
+  if (stroke) {
+    c.lineWidth = width;
+    c.strokeStyle = stroke;
+    c.stroke();
+  }
+}
+
+var SPARK = [0,-1, .28,-.29, 1,0, .28,.29, 0,1, -.28,.29, -1,0, -.28,-.29];
+var STAR = [0,-1, .34,-.36, 1,-.24, .52,.26, .64,.94, 0,.61, -.64,.94, -.52,.26, -1,-.24, -.34,-.36];
+var PLANE = [0,-10, 1.5,-8, 1.5,-3, 9,1, 9,3, 1.5,1.4, 1.3,6, 4,8, 4,9, 0,8.4, -4,9, -4,8, -1.3,6, -1.5,1.4, -9,3, -9,1, -1.5,-3, -1.5,-8];
+var PLAY = [-6,-9, 9,0, -6,9];
+var SPEAKER = [-9,-3, -5,-3, 0,-8, 0,8, -5,3, -9,3];
+var CUP = [-6,-7, 6,-7, 5,0, 3,3, 0,4, -3,3, -5,0];
+var BOOK = [-9,-7, -4,-7, 0,-5, 4,-7, 9,-7, 9,6, 4,6, 0,8, -4,6, -9,6];
+
+function spark(c, x, y, r, color, border) {
+  polygon(c, x, y, r, SPARK, color, border, r * 0.14);
+}
+
+function star(c, x, y, r) {
+  polygon(c, x, y + r * .12, r, STAR, '#E77B29', '#D16D31', r * .16);
+  polygon(c, x, y, r, STAR, '#FFD040', '#FFF8C6', r * .12);
+  disk(c, x - r * .22, y - r * .21, r * .14, '#FFF');
+}
+
+function icon(c, name, x, y, size, color) {
+  var k = size / 20;
+  var fg = color || draw.THEME.text;
+  function bar(a, b, d, e, w, col) {
+    line(c, x + a*k, y + b*k, x + d*k, y + e*k, w*k, col || fg);
+  }
+  function box(a, b, w, h, r, col) {
+    round(c, x + a*k, y + b*k, w*k, h*k, r*k, col || fg);
+  }
+  if (name === 'back') {
+    bar(4,-8,-5,0,3.4);
+    bar(-5,0,4,8,3.4);
+  } else if (name === 'grid') {
+    box(-9,-9,8,8,2);
+    box(-9,1,8,8,2);
+    box(1,1,8,8,2);
+    box(1,-9,8,8,2,'#FFAE20');
+  } else if (name === 'plane') {
+    polygon(c, x, y, k, PLANE, fg, fg, 1.4*k);
+  } else if (name === 'play') {
+    polygon(c, x, y, .85*k, PLAY, fg, fg, 2.6*k);
+  } else if (name === 'pause') {
+    box(-7,-8,5,16,2);
+    box(2,-8,5,16,2);
+  } else if (name === 'close') {
+    bar(-6,-6,6,6,3);
+    bar(6,-6,-6,6,3);
+  } else if (name === 'clock') {
+    disk(c, x, y, 9*k, fg);
+    disk(c, x, y, 6.5*k, '#FFF');
+    bar(0,-4,0,.3,1.9);
+    bar(0,.3,3,2,1.9);
+  } else if (name === 'cup') {
+    draw.strokeRoundRect(c, x - 9*k, y - 6*k, 18*k, 7*k, 3*k, '#E99016', 2*k);
+    bar(0,3,0,8,3,'#E99016');
+    box(-5,7,10,2.8,1,'#C36A22');
+    polygon(c, x, y, k, CUP, '#FFBB28', '#E99016', 1.3*k);
+    box(-7,-9,14,2.5,1,'#FFD455');
+    spark(c,x,y-2*k,3.6*k,'#FFFDE6');
+  } else if (name === 'target') {
+    c.beginPath();
+    c.arc(x,y,8*k,0,Math.PI*2);
+    c.strokeStyle = fg;
+    c.lineWidth = 2*k;
+    c.stroke();
+    disk(c,x,y,3.3*k,fg);
+    bar(0,0,8,-8,1.6);
+    bar(5,-8,5,-5,1.8);
+    bar(5,-5,8,-5,1.8);
+  } else if (name === 'book') {
+    polygon(c, x, y, k, BOOK, '#154849', fg, 1.8*k);
+    bar(0,-5,0,7,1.8);
+    bar(-6,-3,-3,-2,1.4);
+    bar(3,-2,6,-3,1.4);
+    bar(-6,1,-3,2,1.4);
+    bar(3,2,6,1,1.4);
+  } else if (name === 'sound' || name === 'muted') {
+    polygon(c, x, y, k, SPEAKER, fg, fg, 1.5*k);
+    if (name === 'muted') {
+      bar(4,-3,9,3,2.2);
+      bar(9,-3,4,3,2.2);
+    } else {
+      for (var j = 0; j < 2; j++) {
+        c.beginPath();
+        c.arc(x, y, (4 + j*4.4)*k, -.88, .88);
+        c.lineCap = 'round';
+        c.strokeStyle = fg;
+        c.lineWidth = 2*k;
+        c.stroke();
+      }
+    }
+  } else if (name === 'vibrate' || name === 'still') {
+    draw.strokeRoundRect(c, x-5*k, y-8*k, 10*k, 16*k, 2*k, fg, 2*k);
+    disk(c, x, y+5*k, k, fg);
+    if (name === 'still') bar(-8,-8,8,8,2.3);
+    else {
+      bar(-9,-3,-9,3,2);
+      bar(9,-3,9,3,2);
+    }
+  }
+}
+
+module.exports = { disk: disk, line: line, polygon: polygon, spark: spark, star: star, icon: icon };
+
+};
+__registry["src/render/draw.js"] = function(module, exports, require){
+'use strict';
+
+/**
+ * 纯绘制工具（无状态、无平台依赖）。SPEC-R2.4 R5.4
+ * 不创建任何每帧新对象；渐变等昂贵对象由场景自行缓存。
+ */
+
+var THEME = {
+  bg: '#072C33',
+  panel: '#FFF2D5',
+  panelEdge: '#B88542',
+  text: '#103537',
+  sub: '#46605B',
+  accent: '#CE452D',
+  accentDeep: '#A32E23',
+  accentSoft: '#F6D9B7',
+  blue: '#126263',
+  ice: '#D6E3CE',
+  ok: '#09665C',
+  warn: '#FFB427',
+  danger: '#A32E23'
+};
+
+function pathRoundRect(ctx, x, y, w, h, r) {
+  var radius = Math.min(r, w / 2, h / 2);
+  ctx.beginPath();
+  ctx.moveTo(x + radius, y);
+  ctx.lineTo(x + w - radius, y);
+  ctx.arcTo(x + w, y, x + w, y + radius, radius);
+  ctx.lineTo(x + w, y + h - radius);
+  ctx.arcTo(x + w, y + h, x + w - radius, y + h, radius);
+  ctx.lineTo(x + radius, y + h);
+  ctx.arcTo(x, y + h, x, y + h - radius, radius);
+  ctx.lineTo(x, y + radius);
+  ctx.arcTo(x, y, x + radius, y, radius);
+  ctx.closePath();
+}
+
+function fillRoundRect(ctx, x, y, w, h, r, fill) {
+  pathRoundRect(ctx, x, y, w, h, r);
+  ctx.fillStyle = fill;
+  ctx.fill();
+}
+
+function strokeRoundRect(ctx, x, y, w, h, r, stroke, lineWidth) {
+  pathRoundRect(ctx, x, y, w, h, r);
+  ctx.strokeStyle = stroke;
+  ctx.lineWidth = lineWidth || 2;
+  ctx.stroke();
+}
+
+/* 字体只列确定存在的系统字族：-apple-system 这类专有 token 在部分端会被整串判无效 */
+var FONT_STACK = '"PingFang SC", "Microsoft YaHei", "Helvetica Neue", sans-serif';
+
+function fontOf(size, weight) {
+  return (weight || 'normal') + ' ' + (size || 30) + 'px ' + FONT_STACK;
+}
+
+/**
+ * 先设字体再量宽：measureText 用的是当前 ctx.font，量之前必须切到目标字号。
+ */
+function textWidth(ctx, content, size, weight) {
+  ctx.font = fontOf(size, weight);
+  return ctx.measureText(String(content)).width;
+}
+
+function text(ctx, content, x, y, options) {
+  var opts = options || {};
+  var size = opts.size || 30;
+  ctx.font = fontOf(size, opts.weight);
+  ctx.fillStyle = opts.color || THEME.text;
+  ctx.textAlign = opts.align || 'left';
+  ctx.textBaseline = opts.baseline || 'middle';
+  ctx.fillText(String(content), x, y);
+}
+
+function badge(ctx, label, x, y, options) {
+  var opts = options || {};
+  var size = opts.size || 22;
+  var padX = 18;
+  var h = size + 20;
+  var width = textWidth(ctx, label, size) + padX * 2;
+  fillRoundRect(ctx, x, y, width, h, h / 2, opts.fill || 'rgba(62,166,255,0.14)');
+  text(ctx, label, x + width / 2, y + h / 2, { size: size, color: opts.color || THEME.accent, align: 'center' });
+  return width;
+}
+
+module.exports = {
+  THEME: THEME,
+  fontOf: fontOf,
+  pathRoundRect: pathRoundRect,
+  fillRoundRect: fillRoundRect,
+  strokeRoundRect: strokeRoundRect,
+  text: text,
+  textWidth: textWidth,
+  badge: badge
+};
+
+};
+__registry["src/render/home-hand.js"] = function(module, exports, require){
+'use strict';
+
+var draw=require("src/render/draw.js");
+var art=require("src/render/icons.js");
+var stamps=require("src/render/card-view.js");
+var cards=require("src/scenes/cards.js").list;
+var tones=['#087D78','#B53E26','#265787','#713261'];
+var gold='#FFCF74';
+var period=3000;
+var spread=620, hold=960, close=310;
+var ready=spread+hold+close;
+
+function smooth(t) {
+  t=Math.max(0,Math.min(1,t));
+  return t*t*t*(10+t*(6*t-15));
+}
+
+function layout(vp,seat) {
+  var k=Math.min(1.56,(vp.playWidth-825)/855);
+  var y=seat-240;
+  return {x:375-380*k,y:y-173*k,w:760*k,h:385*k,scale:k,cy:y};
+}
+
+function card(v,i,shine) {
+  var c=v.c, tone=tones[i], item=cards[i];
+  c.save();
+  draw.fillRoundRect(c,-104,-126,220,266,19,'rgba(8,6,15,.43)');
+  draw.fillRoundRect(c,-108,-129,216,264,16,'#703318');
+  draw.fillRoundRect(c,-108,-133,216,264,16,'#FFEDC6');
+  draw.strokeRoundRect(c,-107,-132,214,262,16,gold,3);
+  draw.strokeRoundRect(c,-100,-125,200,248,11,tone,3);
+  // 只露出插画左上角的专属徽章，保留整幅道具牌面。
+  c.save();
+  if (c.clip) {
+    draw.pathRoundRect(c,-94,-118,188,234,9);
+    c.clip();
+    stamps.portrait(v,i,-132,-118,264,234,false);
+  } else stamps.portrait(v,i,-94,-118,188,234,false);
+  c.restore();
+  art.disk(c,-71,-90,33,gold);
+  art.disk(c,-71,-90,29,tone);
+  stamps.emblem(c,item.id,-71,-90,.68,tone);
+  if (shine>0 && shine<1 && c.clip) {
+    draw.pathRoundRect(c,-106,-131,212,260,15);
+    c.clip();
+    var dx=-146+shine*418;
+    art.polygon(c,dx,-134,1,[0,0,34,0,-60,270,-94,270],'rgba(255,251,210,.27)');
+    art.polygon(c,dx+44,-134,1,[0,0,7,0,-87,270,-94,270],'rgba(255,255,255,.38)');
+  }
+  c.restore();
+}
+
+function render(v,box,time) {
+  var ms=time%period;
+  var fan=smooth(ms/spread)-smooth((ms-spread-hold)/close);
+  var c=v.c;
+  c.save();
+  c.translate(375,box.cy-28*fan);
+  var scale=box.scale*(1+.12*(1-fan));
+  c.scale(scale,scale);
+  // 绕同一个虚拟握点旋转，始终保持牌序。展开、收牌和循环接缝都以零速度衔接。
+  var radius=514;
+  c.translate(0,radius);
+  for (var i=0;i<cards.length;i++) {
+    var angle=(i-1.5)*(.119+.173*fan);
+    c.save();
+    c.rotate(angle);
+    c.translate(0,-radius);
+    card(v,i,(ms-spread-70-i*120)/410);
+    c.restore();
+  }
+  c.restore();
+}
+
+module.exports={layout:layout,render:render,period:period,ready:ready};
 
 };
 __registry["src/render/duel.js"] = function(module, exports, require){
@@ -3716,321 +3999,82 @@ function lobby(v,l,time,boost,fox) {
 module.exports={lobby:lobby,init:init,stage:stage,header:header,pointer:pointer};
 
 };
-__registry["src/render/card-view.js"] = function(module, exports, require){
+__registry["src/render/flight-title.js"] = function(module, exports, require){
 'use strict';
 
-/* 航空纪念章：每张牌同时用轮廓、文字和颜色识别。 */
-var ui = require("src/render/ui.js");
-var art = require("src/render/icons.js");
-var draw = require("src/render/draw.js");
-var cards = require("src/scenes/cards.js").list;
-var fill=draw.fillRoundRect, edge=draw.strokeRoundRect;
-var ivory='#FFF3D6', gold='#E8BB71', ink='#10343A';
-var colors=['#087D78','#BD4833','#285B87','#75436A'];
-var SHIELD=[-26,-23,0,-34,26,-23,24,6,17,20,0,33,-17,20,-24,6];
-var ARROW=[0,-36,11,-20,5,-20,5,-8,-5,-8,-5,-20,-11,-20];
-var WING=[-32,-10,-10,-10,-10,12,-25,6];
+var art=require("src/render/icons.js");
+var ui=require("src/render/ui.js");
+var navy='#122734', shadow='#321A19', gold='#FFC569', ivory='#FFF4CC', red='#CF3C22';
 
-function emblem(c,id,x,y,k,color) {
-  function line(a,b,u,v,w,col) { art.line(c,a,b,u,v,w,col || ivory); }
-  function disk(a,b,r,col) { art.disk(c,a,b,r,col); }
+// 两侧的翼梁与旋转桨毂采用相同的局部坐标，机翼缩短时不压缩字标。
+function wing(c,side,time) {
   c.save();
-  c.translate(x,y);
-  c.scale(k,k);
-  if (id==='shield') {
-    art.polygon(c,0,0,1,SHIELD,ivory);
-    art.polygon(c,0,0,.8,SHIELD,color);
-    art.star(c,0,-3,15);
-  } else if (id==='cross') {
-    for (var i=0; i<4; i++) {
-      art.polygon(c,0,0,1,ARROW,ivory);
-      c.rotate(Math.PI/2);
-    }
-    disk(0,0,7,gold);
-  } else if (id==='scan') {
-    line(7,7,26,26,12);
-    line(13,13,24,24,6,gold);
-    disk(-6,-6,25,ivory);
-    disk(-6,-6,20,color);
-    art.spark(c,-6,-6,14,gold);
-    line(-18,-13,-14,-17,3);
-  } else {
-    for (var j=0;j<2;j++) {
-      art.polygon(c,0,0,1,WING,gold);
-      line(-22,11,-14,14,3,gold);
-      c.scale(-1,1);
-    }
-    disk(0,-13,17,ivory);
-    disk(0,-13,10,color);
-    fill(c,-21,-9,42,34,6,ivory);
-    disk(0,4,6,color);
-    line(0,6,0,14,5,color);
+  c.scale(side,1);
+  c.translate(374,0);
+  var outline=[0,-49,293,-108,263,-47,236,-39,215,2,184,9,163,42,0,76];
+  art.polygon(c,0,9,1,outline,shadow,shadow,11);
+  art.polygon(c,0,0,1,outline,navy,gold,6);
+  for (var i=0;i<3;i++) {
+    var y=-33+i*38, length=271-i*50, tip=y-length*.204;
+    art.polygon(c,0,0,1,[0,y,length,tip,length-14,tip+29,0,y+26],i===0 ? ivory : gold);
+    art.line(c,0,y,length,tip,4,ivory);
+    art.polygon(c,0,0,1,[length-52,tip+11,length-25,tip+5,length-39,tip+34,length-66,tip+40],red);
   }
+  c.translate(88,0);
+  art.disk(c,0,7,61,shadow);
+  art.disk(c,0,0,61,gold);
+  art.disk(c,0,0,55,navy);
+  art.disk(c,0,0,46,'#365567');
+  c.save();
+  c.rotate(time*.00145+.46);
+  for (var j=0;j<3;j++) {
+    c.rotate(2*Math.PI/3);
+    art.polygon(c,0,0,1,[-7,-10,-12,-40,-6,-76,4,-88,12,-84,14,-62,6,-13],ivory,shadow,3);
+    art.polygon(c,0,0,1,[-7,-70,-2,-81,5,-86,11,-81,12,-68],red);
+  }
+  c.restore();
+  art.disk(c,0,0,23,shadow);
+  art.disk(c,0,-2,20,gold);
+  art.disk(c,0,-2,14,red);
+  art.disk(c,-4,-7,5,ivory);
   c.restore();
 }
 
-// 图集顺序与 cards.list 一致。原图加载期间用绘制的徽章兜底。
-function portrait(v,i,x,y,w,h,used) {
-  var c=v.c, atlas=v.illustrations && v.illustrations.cards;
-  var tone=used ? '#435859' : colors[i];
-  fill(c,x,y,w,h,9,tone);
+function render(v,l,time) {
+  var c=v.c, title=v.illustrations && v.illustrations.title;
   c.save();
-  if (used) c.globalAlpha=.35;
-  if (atlas && c.drawImage && atlas.width && atlas.height) {
-    var sw=atlas.width/2, sh=atlas.height/2;
-    // 避开拼图交界处的相邻色带。
-    if (c.clip) {
-      draw.pathRoundRect(c,x,y,w,h,9);
-      c.clip();
-    }
-    c.drawImage(atlas,i%2*sw+1,Math.floor(i/2)*sh+1,sw-2,sh-2,x,y,w,h);
-  } else {
-    emblem(c,cards[i].id,x+w/2,y+h/2,h/100,tone);
-  }
-  c.restore();
-  edge(c,x,y,w,h,9,used ? '#607878' : gold,2);
-}
-
-var numbers=['I','II','III','IV'];
-function hand(v,s) {
-  var c=v.c, h=s.hand;
-  for (var i=0;i<cards.length;i++) {
-    var card=cards[i], r=s.layout[card.id], used=h.used[card.id];
-    var active=(h.peek || h.drag || h.selected)===card;
-    var hover=!used && !s.modal && s.phase==='player' && ui.interaction(v.input,r);
-    var zoom=r.w/164;
-    var w=164, height=r.h/zoom, mid=w/2, tone=used ? '#395656' : colors[i];
-    var dealt=Math.max(0,1-(s.elapsed-i*45)/300);
-    var lift=active ? 8 : hover ? 5 : 0;
+  c.translate(375,l.titleY);
+  c.scale(.96,.94);
+  wing(c,-1,time);
+  wing(c,1,time);
+  var body=[-416,-70,-388,-96,-100,-108,0,-132,100,-108,388,-96,416,-70,
+    400,60,366,86,100,97,0,127,-100,97,-366,86,-400,60];
+  art.polygon(c,0,10,1,body,shadow,shadow,13);
+  art.polygon(c,0,0,1,body,'#A4642A',ivory,6);
+  art.polygon(c,0,-1,.976,body,navy,gold,5);
+  art.polygon(c,0,-2,.941,body,'#103C44','#54837B',3);
+  for (var side=-1;side<=1;side+=2) {
     c.save();
-    if (s.phase==='ai') c.globalAlpha=.65;
-    c.translate(r.x+r.w/2,r.y+r.h/2-lift+Math.min(1,dealt)*Math.min(1,dealt)*36);
-    c.scale(zoom,zoom);
-    c.rotate(active ? 0 : (i-1.5)*.032);
-    c.translate(-mid,-height/2);
-    fill(c,0,7,w,height,14,'rgba(0,11,14,.65)');
-    if (active) {
-      edge(c,-2,-2,w+4,height+4,16,'#FEC651',6);
-      edge(c,-6,-6,w+12,height+12,20,'rgba(255,204,97,.29)',4);
+    c.scale(side,1);
+    for (var i=0;i<8;i++) {
+      var x=74+36*i;
+      art.line(c,x,81-x*.045,x+20,80-x*.045,3,gold);
     }
-    fill(c,0,0,w,height,14,used ? '#536461' : '#E4B059');
-    fill(c,3,3,w-6,height-6,12,used ? '#203B3B' : ivory);
-    edge(c,7,7,w-14,height-14,9,used ? '#6B7F79' : '#B58644',1.7);
-    var ph=Math.min(108,height-87);
-    portrait(v,i,9,9,w-18,ph,used);
-    if (active && !used && c.clip) {
-      // 选中的金箔反光只扫过画面，不降低文字对比度。
-      var sweep=(s.elapsed%2200)/720;
-      if (sweep<1) {
-        c.save();
-        draw.pathRoundRect(c,9,9,w-18,ph,9);
-        c.clip();
-        var dx=-48+sweep*(w+108);
-        art.polygon(c,dx,9,1,[0,0,26,0,-9,ph,-35,ph],'rgba(255,255,225,.32)');
-        art.polygon(c,dx+35,9,1,[0,0,7,0,-28,ph,-35,ph],'rgba(255,255,225,.24)');
-        c.restore();
-      }
-    }
-    var line=9+ph;
-    // 牌序压印放在画框下沿，避免遮挡兔子面部。
-    if (height>=204) {
-      art.disk(c,mid,line,17,gold);
-      art.disk(c,mid,line,14,tone);
-      ui.display(c,numbers[i],mid,line,17,ivory);
-      art.line(c,20,line+12,mid-23,line+12,1.5,gold);
-      art.line(c,mid+23,line+12,w-20,line+12,1.5,gold);
-    }
-    if (height<204) {
-      art.disk(c,19,19,17,gold);
-      art.disk(c,19,19,15,tone);
-      ui.display(c,numbers[i],19,19,17,ivory);
-    }
-    var ty=height>=204 ? line+18+(height-line-58)/2 : line+(height-line-42)/2;
-    ui.display(c,card.name,mid,ty,height<204 ? 28 : 32,used ? '#ADBEB3' : ink);
-    art.spark(c,26,ty,5,used ? '#708784' : gold);
-    art.spark(c,w-26,ty,5,used ? '#708784' : gold);
-    fill(c,11,height-42,w-22,32,7,tone);
-    ui.label(c,used ? '已使用' : active && !h.drag && !h.peek ? '点击取消' : card.effect,mid,height-26,22,used ? '#B7C5B9' : ivory);
+    art.line(c,45,-88,324,-78,3,gold);
+    art.disk(c,381,-67,6,gold);
+    art.disk(c,368,57,5,gold);
     c.restore();
   }
-}
-
-// 长按只查看，不改变已选的道具。图鉴浮在棋盘上方，手指不会遮住说明。
-function inspect(v,s) {
-  var c=v.c, h=s.hand, i=cards.indexOf(h.peek);
-  if (i<0) return;
-  var t=Math.min(1,(h.held-310)/130);
-  var y=s.layout.board.y+(s.layout.board.row || s.layout.board.cell)*5;
-  var bounds=v.bounds;
-  c.save();
-  c.fillStyle='rgba(3,22,25,.60)';
-  c.fillRect(bounds.x,bounds.y,bounds.w,bounds.h);
-  c.translate(375,y+25*(1-t));
-  var scale=.91+.09*(1-Math.pow(1-t,3));
-  c.scale(scale,scale);
-  ui.panel(c,-268,-318,536,636);
-  var tone=colors[i];
-  portrait(v,i,-245,-295,490,326,false);
-  art.disk(c,0,31,37,gold);
-  art.disk(c,0,31,33,tone);
-  emblem(c,h.peek.id,0,31,.73,tone);
-  ui.wings(c,0,112,82,.83,'#B6803B');
-  ui.display(c,h.peek.name,0,112,56,ink);
-  var lines=h.peek.hint.split(' · ');
-  ui.label(c,lines[0],0,169,29,tone);
-  ui.label(c,lines[1],0,213,28,ink);
-  fill(c,-219,247,438,46,10,tone);
-  ui.label(c,'拖到棋盘使用  ·  松手收起',0,271,24,ivory);
+  art.star(c,0,-97,22);
+  art.disk(c,0,91,34,shadow);
+  art.disk(c,0,88,32,gold);
+  art.disk(c,0,88,27,red);
+  art.icon(c,'plane',0,87,43,ivory);
+  if (title && c.drawImage) c.drawImage(title,-428,-106,896,199);
+  else ui.label(c,'起飞吧！机长',0,-3,100,ivory,'bold','center',shadow,8);
   c.restore();
 }
-
-module.exports = { hand:hand, inspect:inspect, emblem:emblem, portrait:portrait };
-
-};
-__registry["src/render/icons.js"] = function(module, exports, require){
-'use strict';
-
-/* 原生 Canvas 图标，尺寸按外接框指定，避免各平台 emoji 字形差异。 */
-var draw = require("src/render/draw.js");
-var round = draw.fillRoundRect;
-
-function disk(c, x, y, r, color) {
-  c.beginPath();
-  c.arc(x, y, r, 0, 2 * Math.PI);
-  c.fillStyle = color;
-  c.fill();
-}
-
-function line(c, x, y, tx, ty, width, color) {
-  c.beginPath();
-  c.moveTo(x, y);
-  c.lineTo(tx, ty);
-  c.lineWidth = width;
-  c.lineCap = 'round';
-  c.strokeStyle = color;
-  c.stroke();
-}
-
-function polygon(c, x, y, scale, points, fill, stroke, width) {
-  c.beginPath();
-  c.moveTo(x + points[0] * scale, y + points[1] * scale);
-  for (var i = 2; i < points.length; i += 2) {
-    c.lineTo(x + points[i] * scale, y + points[i + 1] * scale);
-  }
-  c.closePath();
-  c.lineJoin = 'round';
-  if (fill) {
-    c.fillStyle = fill;
-    c.fill();
-  }
-  if (stroke) {
-    c.lineWidth = width;
-    c.strokeStyle = stroke;
-    c.stroke();
-  }
-}
-
-var SPARK = [0,-1, .28,-.29, 1,0, .28,.29, 0,1, -.28,.29, -1,0, -.28,-.29];
-var STAR = [0,-1, .34,-.36, 1,-.24, .52,.26, .64,.94, 0,.61, -.64,.94, -.52,.26, -1,-.24, -.34,-.36];
-var PLANE = [0,-10, 1.5,-8, 1.5,-3, 9,1, 9,3, 1.5,1.4, 1.3,6, 4,8, 4,9, 0,8.4, -4,9, -4,8, -1.3,6, -1.5,1.4, -9,3, -9,1, -1.5,-3, -1.5,-8];
-var PLAY = [-6,-9, 9,0, -6,9];
-var SPEAKER = [-9,-3, -5,-3, 0,-8, 0,8, -5,3, -9,3];
-var CUP = [-6,-7, 6,-7, 5,0, 3,3, 0,4, -3,3, -5,0];
-var BOOK = [-9,-7, -4,-7, 0,-5, 4,-7, 9,-7, 9,6, 4,6, 0,8, -4,6, -9,6];
-
-function spark(c, x, y, r, color, border) {
-  polygon(c, x, y, r, SPARK, color, border, r * 0.14);
-}
-
-function star(c, x, y, r) {
-  polygon(c, x, y + r * .12, r, STAR, '#E77B29', '#D16D31', r * .16);
-  polygon(c, x, y, r, STAR, '#FFD040', '#FFF8C6', r * .12);
-  disk(c, x - r * .22, y - r * .21, r * .14, '#FFF');
-}
-
-function icon(c, name, x, y, size, color) {
-  var k = size / 20;
-  var fg = color || draw.THEME.text;
-  function bar(a, b, d, e, w, col) {
-    line(c, x + a*k, y + b*k, x + d*k, y + e*k, w*k, col || fg);
-  }
-  function box(a, b, w, h, r, col) {
-    round(c, x + a*k, y + b*k, w*k, h*k, r*k, col || fg);
-  }
-  if (name === 'back') {
-    bar(4,-8,-5,0,3.4);
-    bar(-5,0,4,8,3.4);
-  } else if (name === 'grid') {
-    box(-9,-9,8,8,2);
-    box(-9,1,8,8,2);
-    box(1,1,8,8,2);
-    box(1,-9,8,8,2,'#FFAE20');
-  } else if (name === 'plane') {
-    polygon(c, x, y, k, PLANE, fg, fg, 1.4*k);
-  } else if (name === 'play') {
-    polygon(c, x, y, .85*k, PLAY, fg, fg, 2.6*k);
-  } else if (name === 'pause') {
-    box(-7,-8,5,16,2);
-    box(2,-8,5,16,2);
-  } else if (name === 'close') {
-    bar(-6,-6,6,6,3);
-    bar(6,-6,-6,6,3);
-  } else if (name === 'clock') {
-    disk(c, x, y, 9*k, fg);
-    disk(c, x, y, 6.5*k, '#FFF');
-    bar(0,-4,0,.3,1.9);
-    bar(0,.3,3,2,1.9);
-  } else if (name === 'cup') {
-    draw.strokeRoundRect(c, x - 9*k, y - 6*k, 18*k, 7*k, 3*k, '#E99016', 2*k);
-    bar(0,3,0,8,3,'#E99016');
-    box(-5,7,10,2.8,1,'#C36A22');
-    polygon(c, x, y, k, CUP, '#FFBB28', '#E99016', 1.3*k);
-    box(-7,-9,14,2.5,1,'#FFD455');
-    spark(c,x,y-2*k,3.6*k,'#FFFDE6');
-  } else if (name === 'target') {
-    c.beginPath();
-    c.arc(x,y,8*k,0,Math.PI*2);
-    c.strokeStyle = fg;
-    c.lineWidth = 2*k;
-    c.stroke();
-    disk(c,x,y,3.3*k,fg);
-    bar(0,0,8,-8,1.6);
-    bar(5,-8,5,-5,1.8);
-    bar(5,-5,8,-5,1.8);
-  } else if (name === 'book') {
-    polygon(c, x, y, k, BOOK, '#154849', fg, 1.8*k);
-    bar(0,-5,0,7,1.8);
-    bar(-6,-3,-3,-2,1.4);
-    bar(3,-2,6,-3,1.4);
-    bar(-6,1,-3,2,1.4);
-    bar(3,2,6,1,1.4);
-  } else if (name === 'sound' || name === 'muted') {
-    polygon(c, x, y, k, SPEAKER, fg, fg, 1.5*k);
-    if (name === 'muted') {
-      bar(4,-3,9,3,2.2);
-      bar(9,-3,4,3,2.2);
-    } else {
-      for (var j = 0; j < 2; j++) {
-        c.beginPath();
-        c.arc(x, y, (4 + j*4.4)*k, -.88, .88);
-        c.lineCap = 'round';
-        c.strokeStyle = fg;
-        c.lineWidth = 2*k;
-        c.stroke();
-      }
-    }
-  } else if (name === 'vibrate' || name === 'still') {
-    draw.strokeRoundRect(c, x-5*k, y-8*k, 10*k, 16*k, 2*k, fg, 2*k);
-    disk(c, x, y+5*k, k, fg);
-    if (name === 'still') bar(-8,-8,8,8,2.3);
-    else {
-      bar(-9,-3,-9,3,2);
-      bar(9,-3,9,3,2);
-    }
-  }
-}
-
-module.exports = { disk: disk, line: line, polygon: polygon, spark: spark, star: star, icon: icon };
+module.exports=render;
 
 };
 __registry["src/scenes/controls.js"] = function(module, exports, require){
@@ -4701,28 +4745,14 @@ var DIRECTIONS = ['向左','向上','向右','向下'];
 function layout(g) {
   var vp = g.viewport;
   var room = 1334-vp.safeTop-vp.safeBottom;
-  if (vp.bounds.w>=1700 && vp.safeBottom<110 && vp.safeTop<160) {
-    var top=vp.safeTop+(room-1100)/2;
-    return {
-      wide:true, top:top,
-      back:r(-448,top,86,86), board:{x:-421,y:top+234,cell:82,paper:true},
-      slots:[r(516,288,625,164),r(516,476,625,164),r(516,664,625,164)],
-      rotate:r(516,877,143,89), remove:r(677,877,143,89),
-      random:r(838,877,143,89), clear:r(999,877,143,89),
-      confirm:r(516,1010,625,112)
-    };
-  }
-  var cell = Math.min(64,Math.floor((room-614)/10));
-  var y = Math.round(vp.safeTop+(room-cell*10-586)/2);
-  var deck = y+cell*10+248;
+  var top=vp.safeTop+(room-1100)/2;
   return {
-    top: y,
-    back: r(32,y,88,88),
-    board: { x: 395-5*cell, y: y+202, cell: cell, paper:true },
-    slots: [r(28,deck,218,102),r(266,deck,218,102),r(504,deck,218,102)],
-    rotate: r(28,deck+128,158,88), remove: r(206,deck+128,158,88),
-    random: r(386,deck+128,158,88), clear: r(564,deck+128,158,88),
-    confirm: r(83,deck+241,584,96)
+    wide:true, top:top,
+    back:r(-448,top,86,86), board:{x:-421,y:top+234,cell:82,paper:true},
+    slots:[r(516,288,625,164),r(516,476,625,164),r(516,664,625,164)],
+    rotate:r(516,877,143,89), remove:r(677,877,143,89),
+    random:r(838,877,143,89), clear:r(999,877,143,89),
+    confirm:r(516,1010,625,112)
   };
 }
 
@@ -5168,56 +5198,23 @@ var outcome={ hit:'击中', miss:'未中', destroy:'击落' };
 
 var duel=require("src/render/duel.js");
 function layout(g) {
-  var vp=g.viewport, bounds=vp.bounds;
-  var menu=vp.screen && vp.screen.menu;
-  var safe=Math.max(vp.insets.top,menu ? (menu.bottom || menu.top+menu.height)/vp.scale : 0);
-  var top=vp.safeTop-Math.min(128,Math.max(0,-bounds.y-safe));
-  var bottom=1334-vp.safeBottom+Math.min(135,Math.max(0,-bounds.y-vp.insets.bottom));
-  var room=bottom-top;
-  var wide=bounds.w>=1700 && room>1040;
-  var l={wide:wide,top:top};
-  var i, cell;
-  if (wide) {
-    var span=Math.min(2420,bounds.w);
-    var size=Math.floor(Math.min(room-354,span*.391)/10)*10;
-    var side=(span-size-194)/2;
-    l.distance=(span-side-34)/2;
-    l.plate=Math.min(395,side*.92);
-    l.actorWidth=Math.min(side,room*.385);
-    l.seat=top+room*.452;
-    cell=size/10;
-    l.board={x:375-size/2,y:top+room*.55-size/2,cell:cell};
-    var cardWidth=Math.min((side-46)/2,room*.162);
-    var cw=cardWidth+24, ch=cardWidth*1.19;
-    var start=bottom-2*ch-39;
-    for (i=0;i<4;i++) {
-      l[cards.list[i].id]=ui.rect(375+l.distance-cw+12+i%2*cw,start+Math.floor(i/2)*(ch+19),cardWidth,ch);
-    }
-    var width=Math.min(side-58,room*.285);
-    l.own={x:375-l.distance-width/2,y:start,cell:width/10,paper:true};
-    l.line=start-44;
-    l.foot=l.board.y+size+76;
-  } else {
-    var f=Math.min(1,Math.max(0,(room-1090)/400));
-    var stage=235+f*105;
-    var hand=181+f*42;
-    var mini=94+f*36;
-    cell=Math.min(64,Math.floor((room-stage-hand-mini-215)/10));
-    l.seat=top+stage+(room-stage-hand-mini-215-10*cell)*.44;
-    l.distance=203;
-    l.plate=288;
-    l.actorWidth=stage*.91;
-    var width=Math.min(65,Math.round(cell*1.52));
-    l.board={x:388-width*5,y:l.seat+96,cell:width,row:cell,h:10*cell};
-    l.foot=l.board.y+10*cell+49;
-    l.own={x:43,y:l.foot+36,cell:mini/10,paper:true};
-    l.line=l.own.y+mini/2;
-    for (i=0;i<4;i++) {
-      l[cards.list[i].id]=ui.rect(26+i*178,bottom-hand-(i===0 || i===3 ? 10 : 18),164,hand);
-    }
+  var vp=g.viewport, top=vp.safeTop;
+  var span=Math.min(2460,vp.playWidth);
+  var size=Math.floor(span*.407/10)*10;
+  var side=(span-size-160)/2;
+  var dist=(span-side-44)/2;
+  var l={wide:true,top:top,distance:dist,seat:614,plate:Math.min(420,side*.95),
+    actorWidth:Math.min(492,side),line:737,foot:967};
+  l.board={x:375-size/2,y:244,cell:size/10,row:66,h:660};
+  var width=Math.min(side-48,368);
+  l.own={x:375-dist-width/2,y:796,cell:width/10,paper:true};
+  var cw=Math.min(198,(size+14)/4);
+  for (var i=0;i<4;i++) {
+    var dx=i-1.5;
+    l[cards.list[i].id]=ui.rect(375+dx*(cw+14)-cw/2,1004+dx*dx*11,cw,243);
   }
-  l.pause=ui.rect(wide ? 333-l.distance : 10,top,84,84);
-  l.back=ui.rect(wide ? 285-l.distance : 4,top,176,70);
+  l.pause=ui.rect(333-dist,top,84,84);
+  l.back=ui.rect(285-dist,top,176,70);
   l.own.cache=board.makeCache(g,l.own);
   l.board.cache=board.makeCache(g,l.board);
   return duel.init(g,l);
@@ -5231,37 +5228,7 @@ function footer(c,s,y,review) {
   label(c,text,375,y,26,s.noticeTtl || card ? '#FFDA91' : paper);
 }
 
-// 出牌效果锚定在棋格，不用整屏遮罩打断下一次操作。
-function flare(c,s,b,own) {
-  var fx=s.hand.fx;
-  if (!fx || own!==(fx.id==='shield')) return;
-  var t=(s.elapsed-fx.at)/560;
-  if (t>=1) return;
-  var n=b.cell, px=b.x+(fx.cell.x+.5)*n, py=b.y+(fx.cell.y+.5)*n;
-  if (!own) {
-    var origin=table.center(b,fx.cell);
-    px=origin.x;
-    py=origin.y;
-  }
-  var tone=fx.id==='cross' ? '#DB492C' : fx.id==='skip' ? '#913D71' : '#13827F';
-  c.save();
-  c.globalAlpha=1-t*t;
-  c.beginPath();
-  c.arc(px,py,n*(.16+.77*t),0,Math.PI*2);
-  c.strokeStyle=own ? gold : tone;
-  c.lineWidth=5*(1-t)+1;
-  c.stroke();
-  if (fx.area) {
-    for (var k=0;k<fx.area.length;k++) {
-      var p=fx.area[k];
-      art.spark(c,px+(p.x-fx.cell.x)*n*t,py+(p.y-fx.cell.y)*n*t,15*(1-t)+3,'#FFF8BE',tone);
-    }
-  } else if (own || fx.id==='skip') {
-    art.disk(c,px,py-18*t,17,tone);
-    stamps.emblem(c,fx.id,px,py-18*t,.4,tone);
-  }
-  c.restore();
-}
+var cinematic=require("src/render/card-cinematic.js");
 
 function overlays(v,s,b,aim,guard) {
   var c=v.c, h=s.hand, intel=h.intel, n=b.row || b.cell;
@@ -5328,18 +5295,17 @@ function mainBoard(v,s,l,review,guard,track,aim,tip) {
   if (!review) {
     if (aim) duel.pointer(c,b,tip,aim,false,s.elapsed);
     overlays(v,s,b,aim,guard);
-    if (!guard) flare(c,s,b,false);
   }
   footer(c,s,l.foot,review);
 }
 
 function fleet(v,s,l,review) {
   var c=v.c,b=l.own,data=s.match.player,w=b.cell*10;
-  var h=s.hand, left=b.x+w+30;
+  var h=s.hand;
   fill(c,b.x-6,b.y-6,w+12,w+12,6,'#0B2125');
   edge(c,b.x-5,b.y-5,w+10,w+10,6,gold,2);
   board.paint(c,b,data,true,false,s.aiClicks);
-  if (!review) { board.pulse(c,b,s.lastAi); flare(c,s,b,true); }
+  if (!review) board.pulse(c,b,s.lastAi);
   var a=data.shield;
   var shield=a>=0 ? '护航 '+board.coord({x:a%10,y:Math.floor(a/10)}) : '';
   if (a>=0) {
@@ -5349,23 +5315,25 @@ function fleet(v,s,l,review) {
   }
   var count=4-Object.keys(h.used).length;
   var stats='开火 '+s.clicks+' 次   ·   命中率 '+(s.clicks ? Math.round(s.hits*100/s.clicks)+'%' : '—');
-  var hand=review ? '对局记录' : '道具卡   '+count+' / 4';
   var last=s.lastPlayer;
-  var reply=last && last.skipped ? '禁飞跳过' : s.phase==='ai' && !s.aiPlan.fired ? '选点中' : s.lastAi ? board.coord(s.lastAi)+' '+outcome[s.lastAi.state] : '待命';
-  var text=last ? '我方 '+board.coord(last)+' '+outcome[last.state]+'   ·   红狐 '+reply : '我方机群   '+(3-data.destroyed)+' / 3';
-  if (l.wide) {
-    var center=b.x+w/2;
-    ui.display(c,'我方布阵',center,l.line,33,gold);
-    ui.display(c,hand,375+l.distance,l.line,33,gold);
-    label(c,shield || text,center,b.y+w+47,26,paper);
-    label(c,stats,center,b.y+w+95,26,gold);
-    if (review) label(c,text,375+l.distance,l.line+108,26,paper);
-  } else {
-    label(c,shield || text,left,l.line-21,24,paper,'bold','left');
-    art.line(c,left,l.line,708,l.line,1,'#A88459');
-    label(c,hand,left,l.line+25,24,gold,'bold','left');
-    label(c,stats,708,l.line+25,22,paper,'bold','right');
+  var reply=last && last.skipped ? '禁飞跳过' : s.phase==='ai' && !s.aiPlan.fired ? '选点中' :
+    s.lastAi ? board.coord(s.lastAi)+'  '+outcome[s.lastAi.state] : '待命';
+  var center=b.x+w/2, right=375+l.distance;
+  ui.display(c,'我方布阵',center,l.line,36,gold);
+  label(c,shield || '剩余飞机   '+(3-data.destroyed)+' / 3',center,b.y+w+54,32,paper);
+  ui.display(c,'行动记录',right,l.line,36,gold);
+  var lines=[last ? board.coord(last)+'  '+outcome[last.state] : '待命',reply];
+  var names=['白兔','红狐'];
+  for (var j=0;j<2;j++) {
+    var y=841+j*93;
+    fill(c,right-178,y-39,356,78,15,'rgba(3,16,22,.68)');
+    label(c,names[j],right-113,y,32,j ? '#FFAE7F' : '#71E9D5');
+    label(c,lines[j],right+49,y,32,paper);
   }
+  label(c,stats,right,1040,27,gold);
+  art.line(c,right-144,1099,right+144,1099,2,'#93744D');
+  label(c,review ? '对局复盘' : '剩余道具   '+count+' / 4',right,1169,31,paper);
+  if (review) ui.display(c,stats,375,1120,42,gold);
 }
 
 function render(s) {
@@ -5373,13 +5341,14 @@ function render(s) {
   var card=s.hand.drag || s.hand.selected;
   var guard=!review && card && card.id==='shield';
   var track=review ? null : table.tracking(s);
-  var aim=!s.modal && s.phase==='player' && s.aim;
+  var aim=!s.modal && !s.hand.fx && s.phase==='player' && s.aim;
   var tip=duel.stage(v,s,l,track,aim);
   duel.header(v,s,l,review,guard,track);
   mainBoard(v,s,l,review,guard,track,aim,tip);
   fleet(v,s,l,review);
   if (!review) {
     stamps.hand(v,s);
+    cinematic.render(v,s);
     if (s.hand.peek) stamps.inspect(v,s);
     if (s.hand.drag && !s.aim) {
       var pointer=v.input.primary;
@@ -5598,7 +5567,7 @@ function spread(board,cell) {
     state:down ? 'destroy' : hits ? 'hit' : 'miss' };
 }
 
-module.exports = { list:cards, hand:hand, inspect:inspect, area:area, spread:spread };
+module.exports = { duration:850, list:cards, hand:hand, inspect:inspect, area:area, spread:spread };
 
 };
 __registry["src/platform/shared.js"] = function(module, exports, require){
@@ -6008,6 +5977,177 @@ function tryCall(fn, label) {
 module.exports = { tryCall: tryCall, warn: warn };
 
 };
+__registry["src/render/card-view.js"] = function(module, exports, require){
+'use strict';
+
+/* 航空纪念章：每张牌同时用轮廓、文字和颜色识别。 */
+var ui = require("src/render/ui.js");
+var art = require("src/render/icons.js");
+var draw = require("src/render/draw.js");
+var cards = require("src/scenes/cards.js").list;
+var fill=draw.fillRoundRect, edge=draw.strokeRoundRect;
+var ivory='#FFF3D6', gold='#E8BB71', ink='#10343A';
+var colors=['#087D78','#BD4833','#285B87','#75436A'];
+var SHIELD=[-26,-23,0,-34,26,-23,24,6,17,20,0,33,-17,20,-24,6];
+var ARROW=[0,-36,11,-20,5,-20,5,-8,-5,-8,-5,-20,-11,-20];
+var WING=[-32,-10,-10,-10,-10,12,-25,6];
+
+function emblem(c,id,x,y,k,color) {
+  function line(a,b,u,v,w,col) { art.line(c,a,b,u,v,w,col || ivory); }
+  function disk(a,b,r,col) { art.disk(c,a,b,r,col); }
+  c.save();
+  c.translate(x,y);
+  c.scale(k,k);
+  if (id==='shield') {
+    art.polygon(c,0,0,1,SHIELD,ivory);
+    art.polygon(c,0,0,.8,SHIELD,color);
+    art.star(c,0,-3,15);
+  } else if (id==='cross') {
+    for (var i=0; i<4; i++) {
+      art.polygon(c,0,0,1,ARROW,ivory);
+      c.rotate(Math.PI/2);
+    }
+    disk(0,0,7,gold);
+  } else if (id==='scan') {
+    line(7,7,26,26,12);
+    line(13,13,24,24,6,gold);
+    disk(-6,-6,25,ivory);
+    disk(-6,-6,20,color);
+    art.spark(c,-6,-6,14,gold);
+    line(-18,-13,-14,-17,3);
+  } else {
+    for (var j=0;j<2;j++) {
+      art.polygon(c,0,0,1,WING,gold);
+      line(-22,11,-14,14,3,gold);
+      c.scale(-1,1);
+    }
+    disk(0,-13,17,ivory);
+    disk(0,-13,10,color);
+    fill(c,-21,-9,42,34,6,ivory);
+    disk(0,4,6,color);
+    line(0,6,0,14,5,color);
+  }
+  c.restore();
+}
+
+// 图集顺序与 cards.list 一致。原图加载期间用绘制的徽章兜底。
+function portrait(v,i,x,y,w,h,used) {
+  var c=v.c, atlas=v.illustrations && v.illustrations.cards;
+  var tone=used ? '#435859' : colors[i];
+  fill(c,x,y,w,h,9,tone);
+  c.save();
+  if (used) c.globalAlpha=.35;
+  if (atlas && c.drawImage && atlas.width && atlas.height) {
+    var sw=atlas.width/2, sh=atlas.height/2;
+    // 避开拼图交界处的相邻色带。
+    if (c.clip) {
+      draw.pathRoundRect(c,x,y,w,h,9);
+      c.clip();
+    }
+    c.drawImage(atlas,i%2*sw+1,Math.floor(i/2)*sh+1,sw-2,sh-2,x,y,w,h);
+  } else {
+    emblem(c,cards[i].id,x+w/2,y+h/2,h/100,tone);
+  }
+  c.restore();
+  edge(c,x,y,w,h,9,used ? '#607878' : gold,2);
+}
+
+var numbers=['I','II','III','IV'];
+function hand(v,s) {
+  var c=v.c, h=s.hand;
+  for (var i=0;i<cards.length;i++) {
+    var card=cards[i], r=s.layout[card.id], used=h.used[card.id];
+    var active=(h.peek || h.drag || h.selected)===card;
+    var hover=!used && !s.modal && s.phase==='player' && ui.interaction(v.input,r);
+    var zoom=r.w/164;
+    var w=164, height=r.h/zoom, mid=w/2, tone=used ? '#395656' : colors[i];
+    var dealt=Math.max(0,1-(s.elapsed-i*45)/300);
+    var lift=active ? 22 : hover ? 14 : 0;
+    c.save();
+    if (s.phase==='ai') c.globalAlpha=.65;
+    c.translate(r.x+r.w/2,r.y+r.h/2-lift+Math.min(1,dealt)*Math.min(1,dealt)*36);
+    c.scale(zoom,zoom);
+    c.rotate(active ? 0 : (i-1.5)*.067);
+    c.translate(-mid,-height/2);
+    fill(c,0,7,w,height,14,'rgba(0,11,14,.65)');
+    if (active) {
+      edge(c,-2,-2,w+4,height+4,16,'#FEC651',6);
+      edge(c,-6,-6,w+12,height+12,20,'rgba(255,204,97,.29)',4);
+    }
+    fill(c,0,0,w,height,14,used ? '#536461' : '#E4B059');
+    fill(c,3,3,w-6,height-6,12,used ? '#203B3B' : ivory);
+    edge(c,7,7,w-14,height-14,9,used ? '#6B7F79' : '#B58644',1.7);
+    var ph=Math.min(108,height-87);
+    portrait(v,i,9,9,w-18,ph,used);
+    if (active && !used && c.clip) {
+      // 选中的金箔反光只扫过画面，不降低文字对比度。
+      var sweep=(s.elapsed%2200)/720;
+      if (sweep<1) {
+        c.save();
+        draw.pathRoundRect(c,9,9,w-18,ph,9);
+        c.clip();
+        var dx=-48+sweep*(w+108);
+        art.polygon(c,dx,9,1,[0,0,26,0,-9,ph,-35,ph],'rgba(255,255,225,.32)');
+        art.polygon(c,dx+35,9,1,[0,0,7,0,-28,ph,-35,ph],'rgba(255,255,225,.24)');
+        c.restore();
+      }
+    }
+    var line=9+ph;
+    // 牌序压印放在画框下沿，避免遮挡兔子面部。
+    if (height>=204) {
+      art.disk(c,mid,line,17,gold);
+      art.disk(c,mid,line,14,tone);
+      ui.display(c,numbers[i],mid,line,17,ivory);
+      art.line(c,20,line+12,mid-23,line+12,1.5,gold);
+      art.line(c,mid+23,line+12,w-20,line+12,1.5,gold);
+    }
+    if (height<204) {
+      art.disk(c,19,19,17,gold);
+      art.disk(c,19,19,15,tone);
+      ui.display(c,numbers[i],19,19,17,ivory);
+    }
+    var ty=height>=204 ? line+18+(height-line-58)/2 : line+(height-line-42)/2;
+    ui.display(c,card.name,mid,ty,height<204 ? 28 : 32,used ? '#ADBEB3' : ink);
+    art.spark(c,26,ty,5,used ? '#708784' : gold);
+    art.spark(c,w-26,ty,5,used ? '#708784' : gold);
+    fill(c,11,height-42,w-22,32,7,tone);
+    ui.label(c,used ? '已使用' : active && !h.drag && !h.peek ? '点击取消' : card.effect,mid,height-26,22,used ? '#B7C5B9' : ivory);
+    c.restore();
+  }
+}
+
+// 长按只查看，不改变已选的道具。图鉴浮在棋盘上方，手指不会遮住说明。
+function inspect(v,s) {
+  var c=v.c, h=s.hand, i=cards.indexOf(h.peek);
+  if (i<0) return;
+  var t=Math.min(1,(h.held-310)/130);
+  var y=s.layout.board.y+(s.layout.board.row || s.layout.board.cell)*5;
+  var bounds=v.bounds;
+  c.save();
+  c.fillStyle='rgba(3,22,25,.60)';
+  c.fillRect(bounds.x,bounds.y,bounds.w,bounds.h);
+  c.translate(375,y+25*(1-t));
+  var scale=.91+.09*(1-Math.pow(1-t,3));
+  c.scale(scale,scale);
+  ui.panel(c,-268,-318,536,636);
+  var tone=colors[i];
+  portrait(v,i,-245,-295,490,326,false);
+  art.disk(c,0,31,37,gold);
+  art.disk(c,0,31,33,tone);
+  emblem(c,h.peek.id,0,31,.73,tone);
+  ui.wings(c,0,112,82,.83,'#B6803B');
+  ui.display(c,h.peek.name,0,112,56,ink);
+  var lines=h.peek.hint.split(' · ');
+  ui.label(c,lines[0],0,169,29,tone);
+  ui.label(c,lines[1],0,213,28,ink);
+  fill(c,-219,247,438,46,10,tone);
+  ui.label(c,'拖到棋盘使用  ·  松手收起',0,271,24,ivory);
+  c.restore();
+}
+
+module.exports = { hand:hand, inspect:inspect, emblem:emblem, portrait:portrait };
+
+};
 __registry["src/render/aviators.js"] = function(module, exports, require){
 'use strict';
 
@@ -6196,6 +6336,164 @@ function glints(c,t) {
 }
 
 module.exports = { environment:environment, glints:glints };
+
+};
+__registry["src/render/card-cinematic.js"] = function(module, exports, require){
+'use strict';
+
+var art=require("src/render/icons.js");
+var ui=require("src/render/ui.js");
+var board=require("src/render/board.js");
+var table=require("src/render/table.js");
+var stamps=require("src/render/card-view.js");
+var cards=require("src/scenes/cards.js");
+var gold='#FFD27B', white='#FFF7DB', ink='#101E29';
+var styles={
+  shield:['护航就位','#086E68','#6AFFDF'],
+  scan:['侦察报告','#184981','#74DEFF'],
+  cross:['十字扩散','#A63414','#FFAC40'],
+  skip:['禁飞令','#602459','#FF97DC']
+};
+var tau=Math.PI*2;
+
+function clamp(x) { return Math.max(0,Math.min(1,x)); }
+function out(x) { return 1-Math.pow(1-clamp(x),3); }
+function ring(c,x,y,r,width,color) {
+  c.beginPath();
+  c.arc(x,y,r,0,tau);
+  c.strokeStyle=color;
+  c.lineWidth=width;
+  c.stroke();
+}
+
+// 让出目标所在半区。横幅、飞行徽章与落点共享一条时间线。
+function ribbon(v,s,fx,t,style,below) {
+  var c=v.c,b=s.layout.board, n=b.row || b.cell;
+  var k=Math.min(b.cell/63,n/48);
+  var y=b.y+n*(below ? 7.65 : 2.35);
+  var entry=out(t/.19), exit=Math.pow(clamp((t-.73)/.27),2);
+  var id=fx.id, detail=id==='shield' ? '我方保护' : id==='scan' ? s.hand.intel.type :
+    id==='cross' ? '波及 '+fx.area.length+' 格' : '对手休战一轮';
+  var index=cards.list.findIndex(function (card) { return card.id===id; });
+  c.save();
+  c.globalAlpha=clamp(t*10)*(1-exit);
+  c.translate(375+(entry-1+exit)*540*k,y);
+  c.scale(k,k);
+  c.rotate(-.064);
+  for (var i=0;i<9;i++) {
+    var offset=((t*670+i*173)%560)-300;
+    var h=(i%2 ? 1 : -1)*(68+i*3);
+    art.line(c,offset-72,h,offset+33,h,2+i%3,i%2 ? style[2] : gold);
+  }
+  art.polygon(c,0,6,1,[-265,-66,278,-66,243,66,-295,66],'#1F1013');
+  art.polygon(c,0,0,1,[-265,-66,278,-66,243,66,-295,66],ink,gold,4);
+  art.polygon(c,0,0,1,[-255,-58,266,-58,235,58,-285,58],style[1]);
+  art.polygon(c,0,0,1,[-60,-58,244,-58,210,58,-94,58],'rgba(0,0,0,.23)');
+  c.save();
+  c.translate(-174,0);
+  c.rotate(-.08+.14*t);
+  stamps.portrait(v,index,-111,-77,222,154,false);
+  c.restore();
+  ui.display(c,style[0],65,-19,48,white);
+  ui.label(c,board.coord(fx.cell)+'  ·  '+detail,65,30,25,style[2]);
+  art.spark(c,212,-24,10+6*Math.sin(t*tau),gold);
+  c.restore();
+}
+
+function seal(c,id,x,y,size,style) {
+  art.disk(c,x,y,size+4,gold);
+  art.disk(c,x,y,size,ink);
+  art.disk(c,x,y,size-4,style[1]);
+  stamps.emblem(c,id,x,y,size/46,style[1]);
+}
+
+function fly(c,from,to,t,id,style,size) {
+  var u=1-Math.pow(1-t,2), x,y;
+  for (var j=9;j>=0;j--) {
+    var f=Math.max(0,u-j*.021);
+    x=from.x+(to.x-from.x)*f;
+    y=from.y+(to.y-from.y)*f-Math.sin(f*Math.PI)*96;
+    if (j) art.disk(c,x,y,(10-j)*1.6,j%2 ? style[2] : gold);
+  }
+  seal(c,id,x,y,size*(.55+.55*Math.sin(t*Math.PI)),style);
+}
+
+function radar(c,p,n,t,tone) {
+  c.save();
+  c.translate(p.x,p.y);
+  var r=n*(1.1-.65*out(t));
+  ring(c,0,0,r,3,tone);
+  ring(c,0,0,r*1.32,1.5,white);
+  c.rotate(t*tau*1.6);
+  for (var j=0;j<12;j++) {
+    c.rotate(.09);
+    art.line(c,0,0,r,0,3,j===11 ? white : 'rgba(100,231,255,.32)');
+  }
+  c.restore();
+}
+
+function burst(c,fx,b,p,n,t) {
+  var f=out(t*1.7);
+  for (var j=0;j<fx.area.length;j++) {
+    var q=table.center(b,fx.area[j]);
+    var x=p.x+(q.x-p.x)*f, y=p.y+(q.y-p.y)*f;
+    art.line(c,p.x,p.y,x,y,n*.24,'rgba(255,93,9,.72)');
+    art.line(c,p.x,p.y,x,y,n*.073,white);
+    art.spark(c,x,y,n*(.12+.39*Math.sin(Math.PI*t)),white,'#FF7E1C');
+    if (t>.28) ring(c,x,y,n*.58*out((t-.28)*2),3,gold);
+  }
+}
+
+function render(v,s) {
+  var fx=s.hand.fx;
+  if (!fx || s.modal) return;
+  var c=v.c,l=s.layout,b=l.board, id=fx.id, style=styles[id];
+  var t=clamp(fx.age/cards.duration), n=b.row || b.cell;
+  var p=table.center(b,fx.cell), r=l[id], from={x:r.x+r.w/2,y:r.y+r.h/2};
+  if (id==='shield') {
+    p={x:l.own.x+l.own.cell*(fx.cell.x+.5),y:l.own.y+l.own.cell*(fx.cell.y+.5)};
+  }
+  var below=id==='skip' || (id!=='shield' && fx.cell.y<5);
+  c.save();
+  c.globalAlpha=.28*clamp(t*6)*clamp((1-t)*4);
+  c.fillStyle=ink;
+  c.fillRect(b.x,b.y,b.cell*10,n*10);
+  c.restore();
+  ribbon(v,s,fx,t,style,below);
+  c.save();
+  c.globalAlpha=clamp((1-t)*5);
+  if (t<.32) {
+    fly(c,from,p,t/.32,id,style,n*.78);
+  } else {
+    var u=(t-.32)/.68;
+    ring(c,p.x,p.y,n*(.22+out(u)*1.28),1+5*(1-u),style[2]);
+    for (var i=0;i<12;i++) {
+      var angle=i*tau/12+u*.25;
+      var radius=n*(.22+out(u)*(1.22+i%3*.27));
+      art.spark(c,p.x+Math.cos(angle)*radius,p.y+Math.sin(angle)*radius,n*.15*(1-u),i%2 ? style[2] : gold);
+    }
+    if (id==='cross') burst(c,fx,b,p,n,u);
+    if (id==='scan') radar(c,p,n,u,style[2]);
+    if (id==='shield') {
+      seal(c,id,p.x,p.y,n*(.72-.34*u),style);
+      ring(c,p.x,p.y,n*(1.33-.72*out(u)),4,white);
+    }
+    if (id==='skip') {
+      var fox={x:375+l.distance,y:l.seat-l.actorWidth*.16};
+      if (u<.42) fly(c,p,fox,u/.42,id,style,n*.73);
+      else {
+        var lock=out((u-.42)*6);
+        for (var j=-5;j<=5;j++) {
+          ring(c,fox.x+j*n*.32*lock,fox.y-Math.abs(j)*4,n*.19,5,gold);
+        }
+        seal(c,id,fox.x,fox.y,n*(1.1-.39*lock),style);
+      }
+    }
+  }
+  c.restore();
+}
+
+module.exports={render:render};
 
 };
 __registry["src/render/solid.js"] = function(module, exports, require){
