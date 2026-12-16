@@ -138,7 +138,23 @@ function bundleH5(entryId) {
   for (const [id, code] of modules) {
     parts.push(`__registry[${JSON.stringify(id)}] = function(module, exports, require){\n${code}\n};`);
   }
-  parts.push(`__require(${JSON.stringify(entryId)});`);
+  // Pages 的图片请求可能晚于首帧，关键插画随脚本送达并在启动前解码。
+  const cover = {};
+  for (const file of ['cards.png','cabin.jpg','title.png','duel.png']) {
+    const mime = file.endsWith('.jpg') ? 'jpeg' : 'png';
+    const data = fs.readFileSync(path.join(ROOT,'assets',file)).toString('base64');
+    cover[path.parse(file).name] = 'data:image/'+mime+';base64,'+data;
+  }
+  parts.push('var __coverImages = {};');
+  parts.push('var artwork = '+JSON.stringify(cover)+';');
+  parts.push(`Promise.all(Object.keys(artwork).map(function(key){
+    return new Promise(function(done){
+      var image=new Image();
+      image.onload=function(){ __coverImages[key]=image; done(); };
+      image.onerror=function(){ done(); };
+      image.src=artwork[key];
+    });
+  })).then(function(){ __require(${JSON.stringify(entryId)}); });`);
   parts.push('})();');
   return { code: parts.join('\n'), moduleCount: modules.size };
 }

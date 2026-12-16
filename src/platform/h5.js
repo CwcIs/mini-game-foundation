@@ -268,6 +268,7 @@ function create() {
     now: now,
     canvas: canvas,
     createCanvas: function () { return document.createElement('canvas'); },
+    coverImages: typeof __coverImages==='undefined' ? null : __coverImages,
     createImage: function () { return new Image(); },
     screen: screen,
     onTouch: onTouch,

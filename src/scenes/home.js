@@ -11,6 +11,11 @@ var guide = require('./guide');
 var state = null;
 
 function loadArt(g,key) {
+  var cached=g.platform.coverImages;
+  if (cached && cached[key]) {
+    g.illustrations[key]=cached[key];
+    return;
+  }
   if (!g.platform.capabilities.image) return;
   try {
     var image = g.platform.createImage();

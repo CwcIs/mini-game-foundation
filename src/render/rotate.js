@@ -18,8 +18,11 @@ module.exports=function (g) {
   c.fillRect(b.x,b.y,b.w,b.h);
   draw.fillRoundRect(c,69,380,612,574,40,'rgba(9,31,35,.94)');
   draw.strokeRoundRect(c,78,389,594,556,34,'#DAAD63',3);
-  ui.wings(c,375,427,36,.86);
-  art.star(c,375,427,24);
+  var crew=g.illustrations && g.illustrations.duel;
+  if (crew && c.drawImage) {
+    c.drawImage(crew,0,0,crew.width/2,crew.height,229,83,292,320);
+    draw.fillRoundRect(c,212,397,326,8,4,'#DAAD63');
+  }
   c.translate(375,632);
   c.rotate(-.12);
   draw.strokeRoundRect(c,-128,-73,256,146,24,'#FFECC6',9);
