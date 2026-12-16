@@ -35,7 +35,7 @@ async function test(name, fn) {
 }
 
 function makeGame(overrides) {
-  const platform = createMock(overrides || {});
+  const platform = createMock({screen:{width:1186,height:667,dpr:2},...overrides});
   const ctx = main.boot({ platform, autoStart: false, logLevel: 'error' });
   return Object.assign({ platform }, ctx);
 }
@@ -63,7 +63,7 @@ await test('启动后进入首页，画布尺寸按 dpr 放大', () => {
   assert.equal(game.app.currentName, 'home');
   const vp = game.g.viewport;
   assert.equal(vp.scale, 0.5);
-  assert.equal(game.app.canvas.width, 750);
+  assert.equal(game.app.canvas.width, 2372);
   assert.equal(game.app.canvas.height, 1334);
   assert.ok(game.platform.__ctx.__calls.includes('fillRect'), '应发生实际绘制');
 });

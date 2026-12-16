@@ -43,7 +43,7 @@ function endGame(g,win) {
   state.over = true;
   state.win = win;
   state.phase = 'over';
-  state.overlayDelay = 700;
+  state.overlayDelay = state.hand.fx ? cards.duration+100 : 700;
   var data = g.save.data || g.save.load();
   var ms = Math.round(state.elapsed);
   var accuracy = state.clicks ? state.hits/state.clicks : 0;
@@ -101,7 +101,7 @@ function draggedCard(pointer) {
 }
 
 function consume(g,id,p,area) {
-  state.hand.fx={id:id,cell:p,area:area,at:state.elapsed};
+  state.hand.fx={id:id,cell:p,area:area,age:0};
   g.audio.cue(id);
   if (id==='shield' || id==='scan') controls.vibrate(g,'light');
   state.hand.used[id]=true;
@@ -150,7 +150,7 @@ function playCell(g,p) {
   var down = res.state === 'destroy';
   var message = down ? '击落一架！' : (res.state === 'hit' ? '击中机身，继续找机头' : '未中');
   if (cross) message='十字 '+res.count+' 格 · 击中 '+res.hits+' 格 · 击落 '+res.down+' 架';
-  state.aiDuration = down ? 1930 : 1780;
+  state.aiDuration = cross ? cards.duration+1420 : down ? 1930 : 1780;
   notice(board.coord(p)+'  ·  '+message,state.aiDuration);
   g.audio.cue(res.state);
   if (res.state !== 'miss') controls.vibrate(g,down ? 'medium' : 'light');
@@ -213,6 +213,13 @@ function update(dt,g) {
     g.audio.cue('tap');
     dialogs.show(g,state,'pause');
     return;
+  }
+  // 胜负已定后 elapsed 停止计时，过场仍需播完。暂停则两者同时冻结。
+  if (hand.fx) {
+    hand.fx.age+=dt;
+    var pressed=g.input.primary;
+    var nextAction=p || (pressed.down && !ui.contains(state.layout.pause,pressed.startX,pressed.startY));
+    if (Math.round(hand.fx.age)>=cards.duration || (state.phase==='player' && nextAction)) hand.fx=null;
   }
   if (state.noticeTtl > 0) state.noticeTtl -= dt;
   if (state.lastPlayer && state.lastPlayer.ttl > 0) state.lastPlayer.ttl -= dt;

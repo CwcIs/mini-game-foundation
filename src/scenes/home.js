@@ -1,11 +1,11 @@
 'use strict';
 
 /* 《起飞吧！机长》首页。插画载入与本地存档、按钮响应互不阻塞。SPEC-R5.3 R5.4 */
-var draw = require('../render/draw');
+var hand = require('../render/home-hand');
 var ui = require('../render/ui');
 var duel = require('../render/duel');
-var stamps = require('../render/card-view');
 var art = require('../render/icons');
+var flightTitle = require('../render/flight-title');
 var controls = require('./controls');
 var guide = require('./guide');
 var state = null;
@@ -26,19 +26,18 @@ function loadArt(g,key) {
 function layout(g) {
   state.view = ui.view(g);
   var vp = g.viewport;
-  var top=vp.safeTop-Math.min(90,Math.max(0,-vp.bounds.y-vp.insets.top));
-  var end=1334-vp.safeBottom+Math.min(104,Math.max(0,-vp.bounds.y-vp.insets.bottom))-36;
-  var wide=vp.bounds.w>=1540;
+  var top=vp.safeTop;
+  var end=1334-vp.safeBottom-36;
   var room=end-top;
-  var seat=end-(wide ? 471 : 493);
-  var width=wide ? Math.min(600,(vp.bounds.w-570)/2,room*.46) : Math.min(373,(seat-top-154)*.9);
-  var gap=wide ? Math.min(765,(vp.bounds.w-width)/2-30) : 185;
-  var logo=wide ? 960 : 720;
+  var seat=end-471;
+  var width=Math.min(560,(vp.playWidth-790)/2,room*.46);
+  var gap=Math.min(849,(vp.playWidth-width)/2-18);
   var l={
-    seat:seat, wide:wide, distance:gap, actorWidth:width,
-    title:ui.rect(389-logo/2,top+50,logo,logo/4.5),
+    fan:hand.layout(vp,seat),
+    seat:seat, wide:true, distance:gap, actorWidth:width,
+    titleY:top+110,
     start:ui.rect(112,end-244,526,112),
-    stats:ui.rect(63,end-403,624,128),
+    stats:ui.rect(63,end-380,624,128),
     pilot:ui.rect(375-gap-width/2,seat-width*1.1,2*gap+width,width*1.1)
   };
   duel.init(g,l);
@@ -60,7 +59,7 @@ function enter(g) {
     loadArt(g,'duel');
   }
   state = {
-    time: 0, boost: 0, rulesOpen: false, note: '', ttl: 0,
+    time: 0, shuffle:hand.period-420, boost: 0, rulesOpen: false, note: '', ttl: 0,
     stats: [
       ['对战场次',String(data.games || 0)],
       ['胜率',data.games ? Math.round(data.wins*100/data.games)+'%' : '—'],
@@ -82,6 +81,7 @@ function update(dt,g) {
     return;
   }
   state.time += dt;
+  state.shuffle+=dt;
   state.boost = Math.max(0,state.boost-dt);
   if (!p) return;
   if (ui.clicked(l.start,p) || ui.clicked(l.placement,p)) {
@@ -95,6 +95,13 @@ function update(dt,g) {
     state.guide = guide.open();
     state.ttl = 0;
     g.input.reset();
+  } else if (ui.clicked(l.fan,p)) {
+    // 叠好后点牌可直接展开。
+    var phase=state.shuffle%hand.period;
+    if (phase>=hand.ready) {
+      state.shuffle+=hand.period-phase;
+      g.audio.cue('tap');
+    }
   } else if (ui.clicked(l.pilot,p)) {
     state.boost = 550;
     state.fox=p.x>375;
@@ -105,41 +112,9 @@ function update(dt,g) {
   }
 }
 
-function graphics(g, c, l) {
-  var image = g.illustrations;
-  var title = l.title;
-  var gold='#F2C678';
-  var ey=title.y-13;
-  c.save();
-  ui.wings(c,375,ey,35,1.08,gold);
-  art.star(c,375,ey,27);
-  art.line(c,124,ey,253,ey,1.6,gold);
-  art.line(c,497,ey,626,ey,1.6,gold);
-  c.restore();
-  if (image.title && c.drawImage) c.drawImage(image.title,title.x,title.y,title.w,title.h);
-  else ui.label(c,'起飞吧！机长',375,title.y+76,94,'#FFF2CE','bold','center','#10363A',9);
-  var lift=Math.sin(Math.PI*state.boost/550);
-  c.save();
-  c.translate(375,l.seat+(l.wide ? -128 : 7));
-  var k=l.wide ? 1.47 : .82;
-  c.scale(k,k);
-  for (var i=0;i<4;i++) {
-    c.save();
-    var side=i-1.5;
-    var w=116;
-    c.translate(side*86,side*side*12-lift*(4-i)*10);
-    c.rotate(side*(.18+.05*lift));
-    draw.fillRoundRect(c,-w/2,-85,w,141,10,'#482418');
-    draw.fillRoundRect(c,-w/2,-91,w,141,10,'#FFE5A2');
-    draw.strokeRoundRect(c,-w/2+4,-87,w-8,133,7,'#A35224',2);
-    stamps.portrait(state.view,i,-w/2+8,-82,w-16,94,false);
-    var id=['shield','cross','scan','skip'][i];
-    var tone=['#087D78','#BD4833','#285B87','#75436A'][i];
-    art.disk(c,0,26,18,tone);
-    stamps.emblem(c,id,0,26,.41,tone);
-    c.restore();
-  }
-  c.restore();
+function graphics(l) {
+  flightTitle(state.view,l,state.time);
+  hand.render(state.view,l.fan,state.shuffle);
 }
 
 function stats(c,l) {
@@ -161,7 +136,7 @@ function render(g) {
   var v = state.view, c = v.c, l = state.layout;
   var y = l.stats.y-46;
   duel.lobby(v,l,state.time,state.boost,state.fox);
-  graphics(g,c,l);
+  graphics(l);
   ui.wings(c,l.start.x+l.start.w/2,l.start.y+56,268,1.05);
   stats(c,l);
   ui.button(v,l.start,'开始对战','main','play',state.rulesOpen);

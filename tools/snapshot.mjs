@@ -114,12 +114,12 @@ function createRecorder() {
 
 const platform = require('../src/platform/mock.js').create({
   screen: {
-    width: 375,
-    height: 812,
+    width: 812,
+    height: 375,
     dpr: 2,
-    insets: { top: 44, bottom: 34, left: 0, right: 0 },
-    statusBarHeight: 44,
-    menu: { top: 48, left: 281, right: 366, bottom: 80, width: 85, height: 32 },
+    insets: { top: 0, bottom: 21, left: 44, right: 44 },
+    statusBarHeight: 0,
+    menu: { top: 8, left: 716, right: 801, bottom: 40, width: 85, height: 32 },
     platform: 'ios',
     system: 'iOS 17',
     brand: 'iPhone',
@@ -145,8 +145,8 @@ platform.createImage = () => ({
   get src() { return this._src; }
 });
 const canvas = platform.canvas();
-canvas.width = 750;
-canvas.height = 1624;
+canvas.width = 1624;
+canvas.height = 750;
 canvas.getContext = () => recorder;
 
 const game = require('../src/main.js').boot({ platform, autoStart: false, logLevel: 'error' });
@@ -210,8 +210,8 @@ if (baseScene === 'battle') {
 const ops = recorder.__ops;
 fs.mkdirSync(path.dirname(outJson), { recursive: true });
 fs.writeFileSync(outJson, JSON.stringify({
-  width: 750,
-  height: 1624,
+  width: 1624,
+  height: 750,
   background: '#AEEAFF',
   ops
 }, null, 0));

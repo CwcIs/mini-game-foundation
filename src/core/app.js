@@ -111,6 +111,10 @@ App.prototype.setScene = function (name, params) {
 App.prototype._update = function (dt) {
   if (!this.current) return;
   try {
+    if (this.viewport.rotateRequired && this.currentName!=='boot') {
+      this.input.reset();
+      return;
+    }
     if (this.current.update) this.current.update(dt, this.g);
   } catch (err) {
     this.logger.error('场景 update 异常', this.currentName, err && err.message);
@@ -133,6 +137,10 @@ App.prototype.render = function () {
   ctx.fillStyle = '#aeeaff';
   ctx.fillRect(0, 0, canvasW, canvasH);
   this.viewport.apply(ctx);
+  if (this.viewport.rotateRequired && this.orientationScreen) {
+    this.orientationScreen(this.g);
+    return;
+  }
   if (this.current && this.current.render) {
     try {
       this.current.render(this.g);

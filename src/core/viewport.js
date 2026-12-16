@@ -2,12 +2,13 @@
 
 /**
  * 屏幕适配：设计坐标系 ⇄ 屏幕坐标系。SPEC-R5.1 R5.2 R5.3
- * 业务代码只用设计坐标（750 × 1334 竖屏），不做任何 dpr 运算。
+ * 业务代码只用设计坐标（以 375,667 为中心，横屏向两侧展开），不做任何 dpr 运算。
  */
 
 function Viewport(platform, options) {
   var opts = options || {};
   this.platform = platform;
+  this.landscape = !!opts.landscape;
   this.design = opts.design || { width: 750, height: 1334 };
   this.scale = 1;
   this.offsetX = 0;
@@ -49,6 +50,23 @@ Viewport.prototype.update = function () {
   var top = Math.max(this.insets.top, (capsule || info.statusBarHeight || 0) / this.scale);
   this.safeTop = Math.max(0, (top || 88) - dy);
   this.safeBottom = Math.max(0, (this.insets.bottom || 48) - dy);
+  this.rotateRequired=this.landscape && this.screenWidth<=this.screenHeight;
+  if (this.landscape && !this.rotateRequired) {
+    // 先扣除刘海、系统胶囊和底部手势区，再按横屏内容区居中。
+    var left=raw.left || 0, right=raw.right || 0;
+    var upper=Math.max(raw.top || 0, capsule || info.statusBarHeight || 0);
+    var lower=raw.bottom || 0;
+    var w=this.screenWidth-left-right, h=this.screenHeight-upper-lower;
+    this.scale=Math.min(w/1760,h/1334);
+    this.playWidth=w/this.scale;
+    this.offsetX=left+w/2-375*this.scale;
+    this.offsetY=upper+h/2-667*this.scale;
+    this.safeTop=42;
+    this.safeBottom=38;
+    this.insets={left:left/this.scale,right:right/this.scale,top:upper/this.scale,bottom:lower/this.scale};
+    this.bounds={x:-this.offsetX/this.scale,y:-this.offsetY/this.scale,
+      w:this.screenWidth/this.scale,h:this.screenHeight/this.scale};
+  } else this.playWidth=1760;
   return this;
 };
 

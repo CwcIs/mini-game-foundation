@@ -4,7 +4,7 @@
 
 module.exports = {
   "gameBase": {
-    "deviceOrientation": "portrait",
+    "deviceOrientation": "landscape",
     "showStatusBar": false,
     "networkTimeout": {
       "request": 8000,

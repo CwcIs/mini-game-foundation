@@ -28,7 +28,7 @@ function boot(options) {
   var config = loadConfig(platform.name);
 
   var logger = new Logger(platform, { level: opts.logLevel || 'info' });
-  var viewport = new Viewport(platform, { design: DESIGN });
+  var viewport = new Viewport(platform, { design: DESIGN, landscape: config.game.deviceOrientation==='landscape' });
   var input = new Input(platform, viewport, logger);
   var storage = new Storage(platform, logger);
 
@@ -59,6 +59,7 @@ function boot(options) {
     launch: platform.launchOptions()
   };
 
+  app.orientationScreen = require('./render/rotate');
   app.setContext(g);
   app.register('boot', require('./scenes/boot'));
   app.register('home', require('./scenes/home'));

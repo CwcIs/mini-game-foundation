@@ -82,12 +82,12 @@ function hand(v,s) {
     var zoom=r.w/164;
     var w=164, height=r.h/zoom, mid=w/2, tone=used ? '#395656' : colors[i];
     var dealt=Math.max(0,1-(s.elapsed-i*45)/300);
-    var lift=active ? 8 : hover ? 5 : 0;
+    var lift=active ? 22 : hover ? 14 : 0;
     c.save();
     if (s.phase==='ai') c.globalAlpha=.65;
     c.translate(r.x+r.w/2,r.y+r.h/2-lift+Math.min(1,dealt)*Math.min(1,dealt)*36);
     c.scale(zoom,zoom);
-    c.rotate(active ? 0 : (i-1.5)*.032);
+    c.rotate(active ? 0 : (i-1.5)*.067);
     c.translate(-mid,-height/2);
     fill(c,0,7,w,height,14,'rgba(0,11,14,.65)');
     if (active) {

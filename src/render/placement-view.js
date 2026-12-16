@@ -18,28 +18,14 @@ var DIRECTIONS = ['向左','向上','向右','向下'];
 function layout(g) {
   var vp = g.viewport;
   var room = 1334-vp.safeTop-vp.safeBottom;
-  if (vp.bounds.w>=1700 && vp.safeBottom<110 && vp.safeTop<160) {
-    var top=vp.safeTop+(room-1100)/2;
-    return {
-      wide:true, top:top,
-      back:r(-448,top,86,86), board:{x:-421,y:top+234,cell:82,paper:true},
-      slots:[r(516,288,625,164),r(516,476,625,164),r(516,664,625,164)],
-      rotate:r(516,877,143,89), remove:r(677,877,143,89),
-      random:r(838,877,143,89), clear:r(999,877,143,89),
-      confirm:r(516,1010,625,112)
-    };
-  }
-  var cell = Math.min(64,Math.floor((room-614)/10));
-  var y = Math.round(vp.safeTop+(room-cell*10-586)/2);
-  var deck = y+cell*10+248;
+  var top=vp.safeTop+(room-1100)/2;
   return {
-    top: y,
-    back: r(32,y,88,88),
-    board: { x: 395-5*cell, y: y+202, cell: cell, paper:true },
-    slots: [r(28,deck,218,102),r(266,deck,218,102),r(504,deck,218,102)],
-    rotate: r(28,deck+128,158,88), remove: r(206,deck+128,158,88),
-    random: r(386,deck+128,158,88), clear: r(564,deck+128,158,88),
-    confirm: r(83,deck+241,584,96)
+    wide:true, top:top,
+    back:r(-448,top,86,86), board:{x:-421,y:top+234,cell:82,paper:true},
+    slots:[r(516,288,625,164),r(516,476,625,164),r(516,664,625,164)],
+    rotate:r(516,877,143,89), remove:r(677,877,143,89),
+    random:r(838,877,143,89), clear:r(999,877,143,89),
+    confirm:r(516,1010,625,112)
   };
 }
 

@@ -259,6 +259,8 @@ await test('可选 API 抛错时不崩溃（SPEC-R4.2）', () => {
 await test('用 wx 打桩能启动到首页、进对局并完成一次开火', () => {
   const P = platformModule.create();
   const main = require('../src/main.js');
+  const screen=P.screen();
+  P.screen=()=>({...screen,width:844,height:390,insets:{top:0,bottom:21,left:47,right:47}});
   const game = main.boot({ platform: P, autoStart: false, logLevel: 'error' });
   game.app.frame(16.7);
   assert.equal(game.app.currentName, 'home');

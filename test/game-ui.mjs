@@ -9,7 +9,7 @@ import model from '../src/scenes/airplane-model.js';
 
 const STEP = 1000 / 60;
 
-function launch({ screen, saved } = {}) {
+function launch({ screen={width:1280,height:720,dpr:1}, saved } = {}) {
   const platform = mock.create({ screen });
   if (saved) platform.__store.set('mg:save', saved);
   // 模拟真机序列化，排除仅修改内存中的引用却没有实际写入的情形。
@@ -31,7 +31,7 @@ function launch({ screen, saved } = {}) {
     }
   }
   function until(ready, label) {
-    for (let i = 0; i < 120 && !ready(); i++) step();
+    for (let i = 0; i < 150 && !ready(); i++) step();
     assert.ok(ready(), label);
   }
   function touch(type, target) {
@@ -295,8 +295,8 @@ for (const win of [true, false]) {
 }
 
 test('不同宽高比下主要点击区位于安全区内，窗口变化后仍能点中边角格', () => {
-  const tall = { width: 375, height: 812, dpr: 3, insets: { top: 44, bottom: 34 }, menu: { top: 52, height: 32, bottom: 84 } };
-  const compact = { width: 320, height: 568, dpr: 2, insets: { top: 20, bottom: 0 } };
+  const tall = { width: 812, height: 375, dpr: 3, insets: { top: 0, bottom: 21,left:44,right:44 }, menu: { top: 8, height: 32, bottom: 40 } };
+  const compact = { width: 568, height: 320, dpr: 2, insets: { top: 20, bottom: 0 } };
   const wide = { width: 1024, height: 768, dpr: 1, insets: { top: 20, bottom: 12 } };
   const { g, platform, app, debug, tap, step } = launch({ screen: tall });
   function check(screen, names) {
@@ -311,7 +311,7 @@ test('不同宽高比下主要点击区位于安全区内，窗口变化后仍�
       const end = g.viewport.toScreen(box.x + (box.w || box.cell * 10), box.y + (box.h || box.cell * 10));
       const label = screen.width + '×' + screen.height + ' ' + name;
       const top = screen.menu ? screen.menu.bottom : screen.insets.top;
-      assert.ok(start.x >= 0 && end.x <= screen.width, label + ' 横向出界');
+      assert.ok(start.x >= (screen.insets.left || 0) && end.x <= screen.width-(screen.insets.right || 0), label + ' 横向出界');
       assert.ok(start.y >= top - 0.01 && end.y <= screen.height - screen.insets.bottom + 0.01, label + ' 纵向出界');
     }
   }
@@ -499,7 +499,7 @@ test('横屏使用三栏，手动布阵、机群和跨栏拖牌坐标一致', ()
   ui.tap('random');
   ui.tap('confirm');
   const {layout,state}=ui.debug();
-  assert.ok(layout.board.x+10*layout.board.cell < layout.shield.x);
+  assert.ok(layout.board.y+layout.board.h < layout.shield.y);
   ui.touch('start','scan');
   ui.touch('move',36);
   ui.touch('end',36);
@@ -549,4 +549,81 @@ test('红狐依次观察、锁定、落子，暂停期间冻结目标且不重�
   until(()=>state.phase==='player','交还回合');
   assert.equal(table.tracking(state),null);
   assert.equal(draws,1);
+});
+
+test('道具过场随暂停冻结，继续出牌可打断，十字收尾后红狐才开始瞄准',()=>{
+  const {state,tap,step,until}=battle();
+  tap('shield');
+  tap(1);
+  step(10);
+  tap('pause');
+  const age=state.hand.fx.age;
+  step(13);
+  assert.equal(state.hand.fx.age,age);
+  tap('resume');
+  tap('scan');
+  assert.equal(state.hand.fx,null);
+  tap(32);
+  assert.equal(state.hand.fx.id,'scan');
+  tap('cross');
+  tap(32);
+  step(43);
+  assert.equal(state.hand.fx.id,'cross');
+  assert.equal(table.tracking(state),null);
+  until(()=>table.tracking(state),'对手瞄准');
+  assert.equal(state.hand.fx,null);
+  assert.equal(state.clicks,1);
+});
+
+test('竖屏启动只显示旋转提示，切回横屏后恢复原回合且不带入点击',()=>{
+  const portrait={width:390,height:844,dpr:2};
+  const landscape={width:844,height:390,dpr:2};
+  const {platform,g,app,debug,tap,step,touch,until}=launch({screen:portrait});
+  function resize(screen){
+    platform.__setScreen(screen);
+    platform.__resize();
+    step();
+  }
+  assert.equal(g.viewport.rotateRequired,true);
+  tap('start');
+  assert.equal(app.currentName,'home');
+  resize(landscape);
+  tap('start');
+  const {state}=debug();
+  touch('start','scan');
+  resize(portrait);
+  touch('end',33);
+  assert.equal(state.hand.intel,null);
+  assert.equal(state.clicks,0);
+  resize(landscape);
+  tap('cross');
+  tap(44);
+  step(9);
+  const before=[state.elapsed,state.aiTimer,state.hand.fx.age];
+  resize(portrait);
+  tap('pause');
+  step(90);
+  assert.deepEqual([state.elapsed,state.aiTimer,state.hand.fx.age],before);
+  assert.equal(state.modal,null);
+  assert.equal(state.aiClicks,0);
+  resize(landscape);
+  until(()=>state.phase==='player','横屏恢复后完成对方回合');
+  assert.equal(state.aiClicks,1);
+  assert.equal(state.clicks,1);
+});
+
+test('封面叠牌可点击提前展开，查看说明时暂停，不影响开局手牌',()=>{
+  const {debug,step,tap}=launch();
+  step(150);
+  const before=debug().state.shuffle;
+  tap('fan');
+  assert.ok(debug().state.shuffle>before+400);
+  tap('rules');
+  const paused=debug().state.shuffle;
+  step(20);
+  assert.equal(debug().state.shuffle,paused);
+  tap('close');
+  tap('start');
+  assert.deepEqual(debug().state.hand.used,{});
+  assert.equal(debug().state.hand.selected,null);
 });

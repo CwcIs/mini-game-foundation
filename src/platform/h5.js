@@ -6,7 +6,17 @@
  */
 
 var tryCall = require('./safe').tryCall;
-var FALLBACK_INSET_TOP = 0;
+var safeProbe;
+function safeInsets() {
+  if (!safeProbe) {
+    safeProbe=document.createElement('div');
+    safeProbe.style.cssText='position:fixed;visibility:hidden;pointer-events:none;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)';
+    document.body.appendChild(safeProbe);
+  }
+  var style=window.getComputedStyle(safeProbe);
+  return {top:parseFloat(style.paddingTop)||0,left:parseFloat(style.paddingLeft)||0,
+    right:parseFloat(style.paddingRight)||0,bottom:parseFloat(style.paddingBottom)||0};
+}
 
 function create() {
   var canvasEl = null;
@@ -61,8 +71,8 @@ function create() {
       width: width,
       height: height,
       dpr: window.devicePixelRatio || 1,
-      insets: { top: FALLBACK_INSET_TOP, bottom: 0, left: 0, right: 0 },
-      statusBarHeight: FALLBACK_INSET_TOP,
+      insets: safeInsets(),
+      statusBarHeight: 0,
       menu: null,
       platform: 'h5',
       system: navigator.userAgent || '',

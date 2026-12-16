@@ -46,4 +46,4 @@ function spread(board,cell) {
     state:down ? 'destroy' : hits ? 'hit' : 'miss' };
 }
 
-module.exports = { list:cards, hand:hand, inspect:inspect, area:area, spread:spread };
+module.exports = { duration:850, list:cards, hand:hand, inspect:inspect, area:area, spread:spread };
