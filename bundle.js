@@ -2049,11 +2049,13 @@ var controls = require("src/scenes/controls.js");
 var dialogs = require("src/scenes/battle-dialogs.js");
 var cards = require("src/scenes/cards.js");
 var chest=require("src/scenes/chest.js");
+var fox=require("src/scenes/fox.js");
 var state = null;
 
 function layout(g) {
   state.view = ui.view(g);
   state.layout = view.layout(g);
+  if (state.chest) chest.slots(state);
   state.aim = null;
   state.hand.drag = null;
   state.hand.preview = null;
@@ -2069,6 +2071,8 @@ function enter(g,params) {
   if (custom) match.player = custom;
   state = {
     match: match, placements: custom ? model.placements(custom) : null,
+    foxDraw:model.createRng(seed ^ 0xd4a55a18), publicRng:model.createRng(seed ^ 0x387cb574),
+    fox:cards.hand(), foxRng:model.createRng(seed ^ 0x4e46786f), extra:false, boxes:0,
     hand: cards.hand(), drawRng: model.createRng(seed ^ 0xd4a55a18),
     phase: 'player', elapsed: 0, aiTimer: 0, aiDuration: 0,
     clicks: 0, aiClicks: 0, hits: 0, lastPlayer: null, lastAi: null,
@@ -2119,9 +2123,11 @@ function selectCard(g,p) {
     state.aim=null;
     hand.region=null;
     hand.report=null;
-    if (!hand.counts[card.id]) {
+    if (hand.used) {
+      notice('本回合已用牌 · 请选择开火点',1200);
+    } else if (!hand.counts[card.id]) {
       hand.selected=null;
-      notice(card.name+'已用完',850);
+      notice(card.name+'暂无库存',850);
     }
     else {
       hand.selected=hand.selected===card ? null : card;
@@ -2135,7 +2141,7 @@ function selectCard(g,p) {
 
 // 在手指抬起前，拖牌只改变预览。取消、切换场景或失去焦点都不花牌。
 function draggedCard(pointer) {
-  if (!pointer || pointer.startX===undefined) return null;
+  if (state.hand.used || !pointer || pointer.startX===undefined) return null;
   for (var i=0;i<cards.list.length;i++) {
     var card=cards.list[i];
     if (state.hand.counts[card.id]>0 && ui.contains(state.layout[card.id],pointer.startX,pointer.startY)) return card;
@@ -2147,6 +2153,7 @@ function consume(g,id,p,area) {
   state.hand.fx={id:id,cell:p,area:area,age:0};
   g.audio.cue(id==='radar' ? 'scan' : id);
   if (id==='shield' || id==='scan' || id==='radar') controls.vibrate(g,'light');
+  state.hand.used=true;
   state.hand.counts[id]--;
   state.hand.selected=null;
   state.aim=null;
@@ -2237,6 +2244,7 @@ function playCell(g,p) {
   if (res.state !== 'miss') state.hits++;
   var down = res.state === 'destroy';
   var message = down ? '击落一架！' : (res.state === 'hit' ? '击中机身，继续找机头' : '未中');
+  if (!cross && enemy.retries.indexOf(i)>=0) message='护航拦截 · 可再次射击该格';
   if (cross) message='十字 '+res.count+' 格 · 击中 '+res.hits+' 格 · 击落 '+res.down+' 架';
   state.aiDuration = cross ? cards.duration+1420 : down ? 1930 : 1780;
   notice(board.coord(p)+'  ·  '+message,state.aiDuration);
@@ -2246,11 +2254,18 @@ function playCell(g,p) {
     endGame(g,true);
     return;
   }
+  if (down) fox.loot(state,res.down || 1);
+  state.toFox=id!=='skip';
   if (id==='skip') {
     notice('禁飞生效 · 对手跳过一次，请继续开火',1800);
-    return;
   }
-  state.aiPlan=model.aiPlan(own,state.match.rng);
+  nextTurn(g);
+}
+
+function beginFox(g) {
+  state.toFox=false;
+  state.extra=false;
+  state.aiPlan=fox.prepare(state);
   if (!state.aiPlan) {
     endGame(g,true);
     return;
@@ -2265,19 +2280,55 @@ function aiFire(g) {
   var i=state.aiPlan.index;
   state.aiPlan.fired=true;
   var x=i%model.SIZE, y=Math.floor(i/model.SIZE);
-  var res = model.fire(state.match.player,x,y);
+  var card=state.aiPlan.card, cross=card && card.id==='cross';
+  var res=cross ? cards.spread(state.match.player,{x:x,y:y}) : model.fire(state.match.player,x,y);
+  state.extra=!!card && card.id==='skip';
   state.aiClicks++;
-  state.lastAi = { x: x, y: y, state: res.state, ttl: 1600 };
+  state.lastAi = { skipped:state.extra,card:card,x: x, y: y, state: res.state, ttl: 1600 };
   g.audio.cue(res.state);
   notice('对手选择 '+board.coord(state.lastAi)+' · 未中',1050);
   if (res.state === 'destroy') {
-    notice('我方损失一架飞机',1250);
+    state.boxes=res.down || 1;
+    notice('我方损失 '+state.boxes+' 架飞机',1250);
     controls.vibrate(g,'medium');
   } else if (state.match.player.retries.indexOf(i)>=0) {
     notice('护航拦截 · 机头被击中，飞机仍存活',1900);
   } else if (res.state === 'hit') notice('对手击中了我方飞机',850);
   if (state.match.player.destroyed >= 3) endGame(g,false);
 
+}
+
+function nextTurn(g) {
+  while (state.boxes>0) {
+    state.boxes--;
+    if (cards.total(state.hand)<4) {
+      chest.start(state);
+      return;
+    }
+    cards.offer(state.drawRng,state.match.player.destroyed-state.boxes);
+    notice('手牌已满 · 本次无法补给',1600);
+  }
+  var shots=state.clicks+state.aiClicks;
+  if (!cards.untilDrop(shots) && shots!==state.droppedAt) {
+    state.droppedAt=shots;
+    state.drop=cards.airDrop(state.publicRng,state.drop);
+    var pick=fox.choose(state,state.drop.options);
+    if (cards.total(state.hand)<4) {
+      chest.start(state,state.drop.options,pick);
+      return;
+    }
+    if (cards.supply(state.fox,pick)) state.fox.loot={names:pick.name,age:0};
+    notice('手牌已满 · 跳过公共补给',1600);
+  }
+  if (state.toFox) beginFox(g);
+  else if (state.extra) {
+    state.aiDuration=2050;
+    notice('红狐使用禁飞 · 跳过我方回合',1300);
+    beginFox(g);
+  } else {
+    state.hand.used=false;
+    state.phase='player';
+  }
 }
 
 function target(box,p) {
@@ -2321,19 +2372,24 @@ function update(dt,g) {
     }
     return;
   }
+  if (state.fox.loot && (state.fox.loot.age+=dt)>1850) state.fox.loot=null;
   if (state.phase==='chest') {
     chest.update(g,state,p,dt);
+    if (!state.chest) nextTurn(g);
     return;
   }
   state.elapsed += dt;
   if (state.phase === 'ai') {
     state.aiTimer -= dt;
+    if (state.aiTimer<=1420 && state.aiPlan.card && !state.aiPlan.announced) {
+      state.aiPlan.announced=true;
+      g.audio.cue(state.aiPlan.card.id==='radar' ? 'scan' : state.aiPlan.card.id);
+    }
     if (state.aiTimer<=440 && !state.aiPlan.fired) aiFire(g);
     if (state.aiTimer<=0 && !state.over) {
       g.input.reset();
       state.aiPlan=null;
-      state.phase='player';
-      if (state.lastAi.state==='destroy') chest.start(state);
+      nextTurn(g);
     }
     return;
   }
@@ -4041,7 +4097,7 @@ function pointer(c,b,tip,p,enemy,time) {
 
 function header(v,s,l,review,guard,track) {
   var c=v.c, y=l.top+43, ai=s.phase==='ai';
-  var text=s.chest ? '空投补给' : review ? '对局复盘' : s.over ? '对局结束' : track ? track.fired ? '红狐落子' : '红狐选点' :
+  var text=s.chest ? (s.chest.shared ? (s.drop.tier===1 ? '双战术牌' : s.drop.tier===-1 ? '双情报牌' : '公共补给') : '战损补给') : review ? '对局复盘' : s.over ? '对局结束' : track ? track.fired ? '红狐落子' : '红狐选点' :
     ai ? '行动结算' : guard ? '部署护航' : '你的回合';
   var r=review ? l.back : l.pause;
   if (review) {
@@ -4318,16 +4374,16 @@ function render(v,l,s) {
   ui.button(v,l.guideTab,s.showCards ? '基础玩法' : '道具卡','light');
   ui.button(v,l.close,'知道了','main');
   if (s.showCards) {
-    ui.label(c,'前两次损失飞机时，点宝箱三次公开抽一张',375,297,24,T.sub);
+    ui.label(c,'开局侦察＋十字 · 每回合限一张 · 上限四张',375,297,24,T.sub);
     for (var i=0;i<cards.length;i++) {
       var y=386+i*125;
       draw.fillRoundRect(c,78,y-57,594,114,18,'#103D41');
       stamps.portrait(v,i,90,y-45,135,90,false);
       ui.label(c,cards[i].name,243,y-23,30,'#EBC17D','bold','left');
-      ui.label(c,'补给概率 '+cards[i].weight+'%',650,y-23,23,'#EBC17D','bold','right');
+      ui.label(c,'战损首张 '+cards[i].weight+'%',650,y-23,23,'#EBC17D','bold','right');
       ui.label(c,cards[i].hint,243,y+22,22,'#FFF3D9','normal','left');
     }
-    ui.label(c,'同类牌可叠加 · 禁飞不能连续使用',375,986,24,T.sub);
+    ui.label(c,'战损先二选一再三选一 · 满四张跳过补给',375,986,24,T.sub);
     c.restore();
     return;
   }
@@ -4336,7 +4392,7 @@ function render(v,l,s) {
   draw.fillRoundRect(c,104,672,542,70,30,s.status === 1 ? T.accentSoft : T.ice);
   ui.label(c,HINT[s.status],375,707,27,s.status === 1 ? T.accentDeep : T.blue);
   rule(c,798,1,'双方各有 3 架飞机，你先行动。');
-  rule(c,860,2,'通常轮流开火，也能用道具改变战局。');
+  rule(c,860,2,'第七次开火补给，之后每十次补给。');
   rule(c,922,3,'先击落对方全部 3 架飞机就赢了。');
   ui.label(c,'按住滑动选格，松手开火，移出棋盘取消',375,985,25,T.sub);
   c.restore();
@@ -5393,7 +5449,8 @@ function footer(c,s,y,review) {
   }
   var text=review ? '机头  ●     机身  ▰     未中  ·     击中  ✦     击落  ×' :
     card && (s.hand.drag || !s.noticeTtl) ? card.hint :
-    s.noticeTtl>0 ? s.notice : '';
+    s.noticeTtl>0 ? s.notice : s.hand.used ? '本回合已用牌 · 请选择开火点' :
+    '手牌 '+cards.total(s.hand)+'/4   ·   '+(cards.untilDrop(s.clicks+s.aiClicks)||10)+' 次开火后补给   ·   常规 '+cards.scheduled(s.drop).name;
   if (!text) return;
   label(c,text,375,y,29,s.noticeTtl || card ? '#FFDA91' : paper);
 }
@@ -5425,7 +5482,8 @@ function overlays(v,s,b,aim,guard) {
     return;
   }
   var target=guard ? s.match.player : s.match.enemy;
-  var used=target.shots[aim.y*10+aim.x];
+  var index=aim.y*10+aim.x;
+  var used=target.shots[index] && target.retries.indexOf(index)<0;
   if (card) {
     var at=table.center(b,aim),cx=at.x,cy=at.y;
     var tone=guard ? '#07635C' : card.id==='scan' ? '#1B5884' : card.id==='skip' ? '#713B66' : red;
@@ -5451,8 +5509,9 @@ function overlays(v,s,b,aim,guard) {
     if (v.input.primary.down) {
       var pos=table.center(b,aim);
       var ax=Math.max(133,Math.min(617,pos.x));
-      var text=board.coord(aim)+(used ? ' 已点过' : '');
-      var width=used ? 176 : 96;
+      var retry=target.retries.indexOf(index)>=0;
+      var text=board.coord(aim)+(used ? ' 已点过' : retry ? ' 可再击' : '');
+      var width=used || retry ? 176 : 96;
       var tipY=pos.y+(aim.y===0 ? 86 : -86);
       fill(c,ax-width/2,tipY-26,width,52,12,ink);
       label(c,text,ax,tipY,26,paper);
@@ -5469,7 +5528,16 @@ function mainBoard(v,s,l,review,guard,track,aim,tip) {
   table.axes(c,surface,track && track.lock>0 ? track.point : aim);
   if (track) {
     if (!track.fired) duel.pointer(c,surface,tip,track.p,true,s.elapsed);
+    var plan=s.aiPlan;
+    if (!track.fired && plan.region && s.aiTimer>700) {
+      radar.outline(c,surface,plan.region,plan,{id:'radar',age:1420-s.aiTimer});
+    }
+    if (!track.fired && plan.card && plan.card.id==='cross' && track.lock>.2) {
+      var zone=cards.area(data,track.point);
+      for (var i=0;i<zone.length;i++) table.highlight(c,surface,zone[i],red);
+    }
     var message=table.defense(c,surface,s,track);
+    if (plan.card) message='红狐 · '+plan.card.name+'    '+message;
     label(c,message,375,l.foot,l.wide ? 34 : 27,'#FFBD8C');
     return;
   }
@@ -5478,6 +5546,45 @@ function mainBoard(v,s,l,review,guard,track,aim,tip) {
     overlays(v,s,b,aim,guard);
   }
   footer(c,s,l.foot,review);
+}
+
+function foxHand(v,s,l) {
+  var c=v.c, x=375+l.distance, h=s.fox;
+  var w=Math.min(94,l.plate/5), y=l.top+52;
+  for (var i=0;i<cards.list.length;i++) {
+    var card=cards.list[i], n=h.counts[card.id], left=x+(i-2.5)*w;
+    var active=s.aiPlan && s.aiPlan.card===card;
+    if (active) edge(c,left-2,y-42,w,84,10,'#FFB458',5);
+    stamps.portrait(v,i,left+2,y-37,w-8,74,!n && !active);
+    if (n>1 || (active && !n)) {
+      art.disk(c,left+w-12,y+24,18,ink);
+      label(c,n,left+w-12,y+24,27,gold);
+    }
+  }
+}
+
+function foxAction(v,s,x) {
+  var c=v.c, plan=s.aiPlan, loot=s.fox.loot;
+  var card=plan && plan.card;
+  if (loot) {
+    var img=v.illustrations && v.illustrations.chest;
+    var open=loot.age>270;
+    var y=951-116*Math.pow(Math.max(0,1-loot.age/230),2);
+    if (img && img.width) {
+      if (open) c.drawImage(img,0,280,448,392,x-112,y-175,224,196);
+      else c.drawImage(img,0,0,448,280,x-112,y-122,224,140);
+    }
+    label(c,open ? '红狐获得 '+loot.names : '红狐开箱',x,1021,33,gold);
+    if (card) label(c,'出牌 · '+card.name,x,1098,35,paper);
+    return true;
+  }
+  if (!card) return false;
+  var t=Math.min(1,(s.aiDuration-s.aiTimer)/260);
+  var w=205+24*Math.sin(t*Math.PI);
+  stamps.portrait(v,cards.list.indexOf(card),x-w/2,794-38*t,w,164,false);
+  ui.display(c,'红狐 · '+card.name,x,986,42,gold);
+  label(c,card.id==='shield' ? '保护位置保密' : card.effect,x,1054,32,paper);
+  return true;
 }
 
 function fleet(v,s,l,review) {
@@ -5511,9 +5618,12 @@ function fleet(v,s,l,review) {
   if (selected && !review) {
     stamps.emblem(c,selected.id,right,874,.95,ink);
     ui.display(c,selected.name,right,965,39,gold);
-    label(c,'再点手牌取消',right,1040,29,'#B5CEC6');
+    label(c,selected.id==='skip' && last && last.skipped ? '需先让对手行动' :
+      selected.id==='shield' || selected.id==='scan' ? '使用后仍可开火' : '使用后立即开火',right,1040,30,paper);
+    label(c,'剩余 '+s.hand.counts[selected.id]+' 张 · 再点取消',right,1100,28,'#B5CEC6');
     return;
   }
+  if (!review && foxAction(v,s,right)) return;
   if (s.lastAi && s.lastAi.reward && !last.skipped && s.phase!=='ai') {
     label(c,'白兔获得「'+s.lastAi.reward.name+'」',right,1120,30,gold);
   }
@@ -5528,7 +5638,7 @@ function fleet(v,s,l,review) {
   }
   var waiting=s.phase==='ai' && !s.aiPlan.fired;
   var reply=last.skipped ? '跳过' : waiting ? '选点中' : s.lastAi ? board.coord(s.lastAi)+'   '+outcome[s.lastAi.state] : '—';
-  label(c,'最近行动',right,l.line,30,'#C1D8CE');
+  label(c,!last.skipped && s.lastAi && s.lastAi.card ? '红狐使用 · '+s.lastAi.card.name : '最近行动',right,l.line,30,'#C1D8CE');
   var lines=[board.coord(last)+'   '+outcome[last.state],reply];
   for (var j=0;j<2;j++) {
     var y=913+j*99;
@@ -5550,6 +5660,7 @@ function render(s) {
   mainBoard(v,s,l,review,guard,track,aim,tip);
   fleet(v,s,l,review);
   if (!review) {
+    foxHand(v,s,l);
     stamps.hand(v,s);
     cinematic.render(v,s);
     if (s.chest) {
@@ -5731,31 +5842,69 @@ __registry["src/scenes/cards.js"] = function(module, exports, require){
 var model = require("src/scenes/airplane-model.js");
 var N = model.SIZE;
 var cards = [
-  { id:'shield', weight:10, name:'护航', effect:'抵挡击落', hint:'选我方一格 · 机头首次被击只算击中' },
-  { id:'cross', weight:15, name:'十字', effect:'扩散五格', hint:'选敌方中心格 · 同时攻击上下左右' },
-  { id:'scan', weight:30, name:'侦察', effect:'查看一格', hint:'选敌方一格 · 查看后仍可开火' },
-  { id:'skip', weight:30, name:'禁飞', effect:'跳过对手', hint:'选择开火点 · 对手跳过下一回合' },
-  { id:'radar', weight:15, name:'雷达', effect:'探测区域内有无敌机', hint:'最多框选 4×4 格 · 只报有无敌机' }
+  { id:'shield', weight:15, name:'护航', effect:'护住机头一次', hint:'选我方一格 · 机头首次被击只算击中' },
+  { id:'cross', weight:20, name:'十字', effect:'十字轰炸最多五格', hint:'选敌方中心格 · 同时攻击上下左右' },
+  { id:'scan', weight:30, name:'侦察', effect:'看一格，再开火', hint:'选敌方一格 · 查看后仍可开火' },
+  { id:'skip', weight:10, name:'禁飞', effect:'让对手停一回合', hint:'选择开火点 · 对手跳过下一回合' },
+  { id:'radar', weight:25, name:'雷达', effect:'探敌范围最大 4×4', hint:'最多框选 4×4 格 · 只报有无敌机' }
 ];
 var RADAR_LIMIT=4;
 
 function hand() {
   var counts={};
-  for (var i=0;i<cards.length;i++) counts[cards[i].id]=1;
-  return {counts:counts,selected:null,drag:null,peek:null,held:0,intel:[],fx:null,supply:null,
+  for (var i=0;i<cards.length;i++) counts[cards[i].id]=+(cards[i].id==='scan' || cards[i].id==='cross');
+  return {counts:counts,used:false,selected:null,drag:null,peek:null,held:0,intel:[],fx:null,supply:null,
     region:null,preview:null,report:null};
 }
 
-function draw(rng) {
-  var roll=rng()*100;
-  for (var i=0;i<cards.length;i++) {
-    roll-=cards[i].weight;
-    if (roll<0) return cards[i];
+function draw(rng,pool) {
+  pool=pool || cards;
+  var total=pool.reduce(function (sum,c) { return sum+c.weight; },0);
+  var roll=rng()*total;
+  for (var i=0;i<pool.length;i++) {
+    roll-=pool[i].weight;
+    if (roll<0) return pool[i];
   }
-  return cards[cards.length-1];
+  return pool[pool.length-1];
+}
+
+function total(h) {
+  return cards.reduce(function (sum,c) { return sum+h.counts[c.id]; },0);
+}
+
+// 双方分别按损失序号使用同一串随机数，候选不受选牌和操作速度影响。
+function offer(rng,loss) {
+  var pool=cards.slice(), options=[];
+  while (options.length<(loss===2 ? 3 : 2)) {
+    var card=draw(rng,pool);
+    options.push(card);
+    pool.splice(pool.indexOf(card),1);
+  }
+  return options;
+}
+
+// 十次独立公平试验，尾部各占 56/1024。稀有组合后插入一轮混合补给。
+function untilDrop(shots) {
+  return (7-shots%10+10)%10;
+}
+
+function scheduled(previous) {
+  return [cards[0],cards[3],cards[1]][(previous ? previous.round : 0)%3];
+}
+
+function airDrop(rng,previous) {
+  var score=0;
+  for (var i=0;i<10;i++) if (rng()<.5) score++;
+  var tier=previous && previous.tier ? 0 : score<3 ? -1 : score>7 ? 1 : 0;
+  var intel=[cards[2],cards[4]], tactical=[cards[0],cards[1],cards[3]];
+  var first=draw(rng,tier===1 ? tactical : intel);
+  var pool=tier===-1 ? intel : tier===1 ? tactical : [scheduled(previous)];
+  var second=draw(rng,pool.filter(function (c) {return c!==first;}));
+  return {round:(previous ? previous.round : 0)+1,score:score,tier:tier,options:[first,second]};
 }
 
 function supply(h,card) {
+  if (total(h)>=4) return null;
   h.counts[card.id]++;
   h.supply={card:card,age:0};
   return card;
@@ -5763,7 +5912,7 @@ function supply(h,card) {
 
 function invalid(h,board,id,i) {
   if (id==='cross') return '';
-  if (board.shots[i]) return '已点过，换个格子吧';
+  if (board.shots[i] && (board.retries.indexOf(i)<0 || id==='shield' || id==='scan')) return '已点过，换个格子吧';
   if (id==='shield' && board.shields.indexOf(i)>=0) return '已受保护';
   if (id==='scan' && h.intel.some(function (p) { return model.index(p.x,p.y)===i; })) return '已侦察';
   return '';
@@ -5802,7 +5951,9 @@ function area(board,cell) {
   var cells = [];
   for (var i=0; i<STEPS.length; i++) {
     var x=cell.x+STEPS[i][0], y=cell.y+STEPS[i][1];
-    if (x<0 || y<0 || x>=N || y>=N || board.shots[model.index(x,y)]) continue;
+    if (x<0 || y<0 || x>=N || y>=N) continue;
+    var index=model.index(x,y);
+    if (board.shots[index] && board.retries.indexOf(index)<0) continue;
     cells.push({ x:x, y:y });
   }
   return cells;
@@ -5825,7 +5976,7 @@ function spread(board,cell) {
     state:down ? 'destroy' : hits ? 'hit' : 'miss' };
 }
 
-module.exports = { draw:draw, invalid:invalid, supply:supply, duration:850, list:cards, hand:hand,
+module.exports = { untilDrop:untilDrop, scheduled:scheduled, total:total, airDrop:airDrop, draw:draw, offer:offer, invalid:invalid, supply:supply, duration:850, list:cards, hand:hand,
   inspect:inspect, area:area, spread:spread, radarLimit:RADAR_LIMIT, radarRegion:radarRegion, detect:detect };
 
 };
@@ -5835,12 +5986,22 @@ __registry["src/scenes/chest.js"] = function(module, exports, require){
 var ui=require("src/render/ui.js");
 var controls=require("src/scenes/controls.js");
 var cards=require("src/scenes/cards.js");
-var fall=400, taps=3, show=1470, flight=370;
+var fall=400, taps=3, ready=620, show=720, flight=370;
 
-function start(s) {
+function start(s,options,pick) {
   s.phase='chest';
   s.noticeTtl=0;
-  s.chest={age:0,hits:0,since:0,card:null};
+  s.chest={age:options ? fall+1 : 0,hits:options ? taps : 0,since:0,options:options || null,card:null,shared:!!options,pick:pick};
+  slots(s);
+}
+
+function slots(s) {
+  var count=s.chest.shared ? 2 : s.match.player.destroyed-s.boxes+1;
+  for (var i=0;i<count;i++) s.layout['offer'+i]=slot(i,count);
+}
+
+function slot(i,count) {
+  return ui.rect(155+(i-(count-1)/2)*(count===3 ? 462 : 518),265,440,610);
 }
 
 function update(g,s,p,dt) {
@@ -5857,23 +6018,119 @@ function update(g,s,p,dt) {
   if (b.card) {
     if (b.since>=show+flight) {
       cards.supply(s.hand,b.card);
-      s.lastAi.reward=b.card;
+      if (b.shared) {
+        if (cards.supply(s.fox,b.pick)) s.fox.loot={names:b.pick.name,age:0};
+      } else s.lastAi.reward=b.card;
       s.chest=null;
-      s.phase='player';
       g.input.reset();
+    }
+    return;
+  }
+  if (b.options) {
+    if (b.since<ready) return;
+    if (b.since-dt<ready) {
+      g.input.reset();
+      return;
+    }
+    for (var i=0;i<b.options.length;i++) {
+      if (!ui.clicked(s.layout['offer'+i],p)) continue;
+      b.card=b.options[i];
+      b.since=0;
+      g.audio.cue('tap');
+      controls.vibrate(g,'light');
+      g.input.reset();
+      break;
     }
     return;
   }
   if (!ui.clicked(s.layout.chest,p)) return;
   b.hits++;
   b.since=0;
-  if (b.hits===taps) b.card=cards.draw(s.drawRng);
-  g.audio.cue(b.card ? 'shield' : 'tap');
-  controls.vibrate(g,b.card ? 'medium' : 'light');
+  if (b.hits===taps) b.options=cards.offer(s.drawRng,s.match.player.destroyed-s.boxes);
+  g.audio.cue(b.options ? 'shield' : 'tap');
+  controls.vibrate(g,b.options ? 'medium' : 'light');
   g.input.reset();
 }
 
-module.exports={start:start,update:update,fall:fall,taps:taps,show:show,flight:flight};
+module.exports={slots:slots,start:start,update:update,fall:fall,taps:taps,ready:ready,show:show,flight:flight};
+
+};
+__registry["src/scenes/fox.js"] = function(module, exports, require){
+'use strict';
+
+var cards=require("src/scenes/cards.js");
+var model=require("src/scenes/airplane-model.js");
+
+function point(i) { return {x:i%10,y:Math.floor(i/10)}; }
+
+function choose(s,options) {
+  var h=s.fox;
+  function value(card) {
+    var weight={cross:5,shield:4,skip:3,scan:2,radar:1};
+    return weight[card.id]-h.counts[card.id]*3;
+  }
+  return options.slice().sort(function (a,b) { return value(b)-value(a); })[0];
+}
+
+function loot(s,n) {
+  var rewards=[];
+  for (var i=0;i<n;i++) {
+    var options=cards.offer(s.foxDraw,s.match.enemy.destroyed-n+i+1);
+    var pick=choose(s,options);
+    if (cards.supply(s.fox,pick)) rewards.push(pick.name);
+  }
+  s.fox.loot={names:rewards.join('、') || '手牌已满',age:0};
+}
+
+// 只用公开候选点调整射击计划。探测无结果时移出已排除的区域。
+function redirect(plan,board,r) {
+  function outside(i) {
+    var p=point(i);
+    return p.x<r.x || p.y<r.y || p.x>=r.x+r.w || p.y>=r.y+r.h;
+  }
+  var pool=plan.path.filter(outside);
+  if (!pool.length) {
+    for (var i=0;i<100;i++) {
+      if (!board.shots[i] && outside(i)) { pool.push(i); break; }
+    }
+  }
+  if (pool.length) {
+    plan.path=pool;
+    plan.index=pool[pool.length-1];
+  }
+}
+
+function prepare(s) {
+  var target=s.match.player, own=s.match.enemy, h=s.fox;
+  var plan=model.aiPlan(target,s.match.rng);
+  if (!plan) return null;
+  var n=h.counts, p=point(plan.index), id;
+  var safe=own.planes.filter(function (a) {
+    return a.alive && !own.shots[a.nose] && own.shields.indexOf(a.nose)<0;
+  });
+  if (n.radar && !s.aiClicks) id='radar';
+  else if (n.scan && !target.shots[plan.index]) id='scan';
+  else if (n.cross && cards.area(target,p).length>=2) id='cross';
+  else if (n.shield && safe.length) id='shield';
+  else if (n.skip && !(s.lastAi && s.lastAi.skipped)) id='skip';
+  else if (n.radar) id='radar';
+  else if (n.cross) id='cross';
+  if (!id) return plan;
+  plan.card=cards.list.filter(function (c) { return c.id===id; })[0];
+  n[id]--;
+  if (id==='radar' || id==='scan') {
+    var r=id==='radar' ? {x:Math.min(p.x,8),y:Math.min(p.y,8),w:2,h:2} :
+      {x:p.x,y:p.y,w:1,h:1};
+    plan.region=r;
+    plan.found=id==='radar' ? cards.detect(target,r) : cards.inspect(target,p).type!=='空域';
+    if (!plan.found) redirect(plan,target,r);
+  } else if (id==='shield') {
+    own.shields.push(safe[Math.floor(s.foxRng()*safe.length)].nose);
+  }
+  return plan;
+}
+
+module.exports={choose:choose,loot:loot,prepare:prepare};
 
 };
 __registry["src/platform/shared.js"] = function(module, exports, require){
@@ -6382,8 +6639,8 @@ function hand(v,s) {
     var dealt=Math.max(0,1-(s.elapsed-i*45)/300);
     var lift=active ? 22 : hover ? 14 : 18*pulse;
     c.save();
-    if (used) c.globalAlpha=.45;
-    else if (s.phase==='ai') c.globalAlpha=.65;
+    if (used) c.globalAlpha=.54;
+    else if (s.phase==='ai' || h.used) c.globalAlpha=.65;
     c.translate(r.x+r.w/2,r.y+r.h/2-lift+Math.min(1,dealt)*Math.min(1,dealt)*36);
     c.scale(zoom,zoom);
     c.rotate(active ? 0 : (i-(cards.length-1)/2)*.05);
@@ -6418,7 +6675,11 @@ function hand(v,s) {
       art.disk(c,w-19,18,19,ink);
       ui.label(c,pulse>.1 ? '+1' : '×'+count,w-19,18,21,ivory);
     }
-    ui.display(c,used ? '已用完' : card.name,mid,height-27,28,used ? '#B7C5B9' : ink);
+    if (!used && card.id==='skip' && s.lastPlayer && s.lastPlayer.skipped) {
+      fill(c,10,ph-33,w-20,41,8,'rgba(31,14,37,.9)');
+      ui.label(c,'冷却中',mid,ph-12,25,ivory);
+    }
+    ui.display(c,card.name,mid,height-27,28,used ? '#B7C5B9' : ink);
     c.restore();
   }
 }
@@ -6813,7 +7074,7 @@ function crate(v,s,b,open,retreat) {
   var bounce=Math.sin(Math.PI*clamp((b.age-clock.fall)/235));
   var hit=b.hits ? 1-clamp(b.since/230) : 0;
   var kick=hit*Math.sin(hit*Math.PI*2);
-  var pressed=!b.card && ui.interaction(v.input,s.layout.chest)===2;
+  var pressed=!b.options && ui.interaction(v.input,s.layout.chest)===2;
   var scale=zoom*(1+kick*.055-retreat*.28-(pressed ? .032 : 0));
   var y=floor-950*(1-fall*fall)-bounce*52+retreat*156;
   c.save();
@@ -6828,7 +7089,7 @@ function crate(v,s,b,open,retreat) {
 
 function sparkle(v,b,open) {
   var c=v.c, t=b.age;
-  var burst=b.card ? clamp((b.since-88)/530) : 0;
+  var burst=b.card ? 1 : b.options ? clamp((b.since-88)/530) : 0;
   var y=605-open*102;
   glow(v,cx,y,540,423,.45+b.hits*.1);
   c.save();
@@ -6842,7 +7103,7 @@ function sparkle(v,b,open) {
     art.spark(c,0,-r,3+wave*8,light);
   }
   c.restore();
-  if (!b.hits || b.since>480) return;
+  if (b.card || !b.hits || b.since>480) return;
   var u=clamp(b.since/480);
   c.save();
   c.globalAlpha*=1-u;
@@ -6854,12 +7115,22 @@ function sparkle(v,b,open) {
   c.restore();
 }
 
-function reveal(v,s,b,f,retreat) {
-  var c=v.c, r=s.layout[b.card.id], t=ease((b.since-185)/430);
-  var x=cx+(r.x+r.w/2-cx)*f;
-  var y=614-110*t-94*Math.sin(t*Math.PI)+(r.y+r.h/2-504)*f-58*Math.sin(f*Math.PI);
-  var scale=(.04+1.06*t)*(1-f)+f*r.w/360;
+function reveal(v,s,b,f,retreat,i) {
+  var card=b.options[i], box=s.layout['offer'+i];
+  var chosen=!!b.card, win=b.card===card;
+  var move=chosen ? ease(b.since/310) : 0;
+  if (chosen && !win && move>=1) return;
+  var c=v.c, r=s.layout[card.id], t=chosen ? 1 : ease((b.since-185)/430);
+  var hover=!chosen && b.since>=clock.ready && ui.interaction(v.input,box);
+  var x=cx+(box.x+box.w/2-cx)*t*(win ? 1-move : 1);
+  var y=614-118*t-92*Math.sin(t*Math.PI)-(hover ? 14 : 0);
+  if (win) {
+    x+=(r.x+r.w/2-cx)*f;
+    y+=(r.y+r.h/2-496)*f-58*Math.sin(f*Math.PI);
+  }
+  var scale=(.04+.96*t+(win ? move*.1 : 0))*(1-f)+f*r.w/360;
   c.save();
+  if (chosen && !win) c.globalAlpha*=1-move;
   // 箱口前沿随箱体一起后退，在卡牌升出前遮住它的下半部分。
   if (retreat<1 && c.clip) {
     c.beginPath();
@@ -6873,15 +7144,23 @@ function reveal(v,s,b,f,retreat) {
   fill(c,-180,-225,360,450,26,gold);
   fill(c,-173,-218,346,436,22,'#FFF3D6');
   edge(c,-164,-209,328,418,16,'#AA692D',3);
-  stamps.portrait(v,cards.indexOf(b.card),-153,-197,306,306,false);
-  ui.display(c,b.card.name,0,160,57,ink);
+  stamps.portrait(v,cards.indexOf(card),-153,-197,306,306,false);
+  ui.display(c,card.name,0,160,57,ink);
+  if (hover) edge(c,-185,-230,370,460,30,light,6);
+  if (!win && t>.8) {
+    var count=s.hand.counts[card.id];
+    fill(c,-212,251,424,120,22,'#09252A');
+    edge(c,-212,251,424,120,22,hover ? light : '#AB7943',3);
+    ui.label(c,card.effect,0,287,38,light);
+    ui.label(c,count ? '已有 '+count+' 张' : '暂无 · 可补充',0,337,33,count ? '#CBDBD6' : '#72F4D1');
+  }
   c.restore();
 }
 
 function render(v,s) {
   var c=v.c,b=s.chest,r=v.bounds;
-  var open=b.card ? ease((b.since-88)/185) : 0;
-  var retreat=b.card ? clamp((b.since-290)/300) : 0;
+  var open=b.card ? 1 : b.options ? ease((b.since-88)/185) : 0;
+  var retreat=b.card ? 1 : b.options ? clamp((b.since-290)/300) : 0;
   var f=b.card ? ease((b.since-clock.show)/clock.flight) : 0;
   c.save();
   c.globalAlpha=clamp(b.age/240)*(1-f);
@@ -6889,19 +7168,24 @@ function render(v,s) {
   c.fillRect(r.x,r.y,r.w,r.h);
   if (b.age>=clock.fall) sparkle(v,b,open);
   if (retreat<1) crate(v,s,b,open,retreat);
-  if (!b.card && b.age>=clock.fall) {
+  if (!b.options && b.age>=clock.fall) {
     var left=clock.taps-b.hits;
     var prompt=b.hits ? '再点 '+left+' 次' : '点击宝箱 '+left+' 次';
     ui.wings(c,cx,931,b.hits ? 118 : 162,1.06,gold);
     ui.label(c,prompt,cx,931,46,light,'bold','center',ink,6);
   }
   if (b.card) {
-    c.globalAlpha*=clamp((b.since-505)/140);
+    c.globalAlpha*=clamp((b.since-100)/170);
     ui.wings(c,cx,846,161,.95,gold);
     ui.display(c,'白兔获得补给',cx,846,45,light);
     ui.label(c,b.card.effect,cx,917,35,'#FFF4D5');
+  } else if (b.options && b.since>=clock.ready) {
+    ui.wings(c,cx,941,b.shared ? 282 : 221,1,gold);
+    ui.display(c,b.shared ? '公共补给 · 各选一张' : '选择一张加入手牌',cx,941,46,light);
+  }
+  if (b.options && (b.card || b.since>185)) {
     c.globalAlpha=1;
-    if (b.since>185) reveal(v,s,b,f,retreat);
+    for (var i=0;i<b.options.length;i++) reveal(v,s,b,f,retreat,i);
   }
   c.restore();
 }
