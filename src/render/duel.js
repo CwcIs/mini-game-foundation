@@ -30,7 +30,8 @@ function room(v,l,s) {
   if (s.match) {
     c.fillStyle='rgba(4,16,23,.39)';
     c.fillRect(b.x,b.y,b.w,y-b.y);
-    return;
+    c.fillStyle=ui.gradient(v,'felt',y,710,['rgba(0,10,13,.65)','rgba(7,56,53,.06)','rgba(0,10,17,.52)']);
+    c.fillRect(b.x,y,b.w,b.y+b.h-y);
   }
   for (var i=0;i<22;i++) {
     var t=(i*.283+s.elapsed/6400)%1;
@@ -48,6 +49,10 @@ function plate(c,x,y,w,fox,active,loss) {
   c.save();
   c.translate(x,y+23);
   c.scale(w/330,w/330);
+  fill(c,-167,-30,334,67,31,'#0A1519');
+  fill(c,-165,-33,330,60,30,active ? '#153B3D' : '#171F26');
+  edge(c,-165,-33,330,60,30,active ? brass : '#735136',3);
+  art.line(c,-34,-19,-34,13,2,'#956C42');
   ui.display(c,fox ? '红狐' : '白兔',-91,0,30,active ? cream : '#C1CCBF');
   for (var j=0;j<3;j++) art.icon(c,'plane',1+51*j,0,32,j<3-loss ? bright : '#4D5955');
   c.restore();
@@ -115,7 +120,7 @@ function pointer(c,b,tip,p,enemy,time) {
 
 function header(v,s,l,review,guard,track) {
   var c=v.c, y=l.top+43, ai=s.phase==='ai';
-  var text=s.chest ? '空投补给' : review ? '对局复盘' : s.over ? '对局结束' : track ? track.fired ? '红狐落子' : '红狐选点' :
+  var text=s.chest ? (s.chest.shared ? (s.drop.tier===1 ? '双战术牌' : s.drop.tier===-1 ? '双情报牌' : '公共补给') : '战损补给') : review ? '对局复盘' : s.over ? '对局结束' : track ? track.fired ? '红狐落子' : '红狐选点' :
     ai ? '行动结算' : guard ? '部署护航' : '你的回合';
   var r=review ? l.back : l.pause;
   if (review) {

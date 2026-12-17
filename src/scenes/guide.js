@@ -91,16 +91,16 @@ function render(v,l,s) {
   ui.button(v,l.guideTab,s.showCards ? '基础玩法' : '道具卡','light');
   ui.button(v,l.close,'知道了','main');
   if (s.showCards) {
-    ui.label(c,'前两次损失飞机时，点宝箱三次公开抽一张',375,297,24,T.sub);
+    ui.label(c,'开局侦察＋十字 · 每回合限一张 · 上限四张',375,297,24,T.sub);
     for (var i=0;i<cards.length;i++) {
       var y=386+i*125;
       draw.fillRoundRect(c,78,y-57,594,114,18,'#103D41');
       stamps.portrait(v,i,90,y-45,135,90,false);
       ui.label(c,cards[i].name,243,y-23,30,'#EBC17D','bold','left');
-      ui.label(c,'补给概率 '+cards[i].weight+'%',650,y-23,23,'#EBC17D','bold','right');
+      ui.label(c,'战损首张 '+cards[i].weight+'%',650,y-23,23,'#EBC17D','bold','right');
       ui.label(c,cards[i].hint,243,y+22,22,'#FFF3D9','normal','left');
     }
-    ui.label(c,'同类牌可叠加 · 禁飞不能连续使用',375,986,24,T.sub);
+    ui.label(c,'战损先二选一再三选一 · 满四张跳过补给',375,986,24,T.sub);
     c.restore();
     return;
   }
@@ -109,7 +109,7 @@ function render(v,l,s) {
   draw.fillRoundRect(c,104,672,542,70,30,s.status === 1 ? T.accentSoft : T.ice);
   ui.label(c,HINT[s.status],375,707,27,s.status === 1 ? T.accentDeep : T.blue);
   rule(c,798,1,'双方各有 3 架飞机，你先行动。');
-  rule(c,860,2,'通常轮流开火，也能用道具改变战局。');
+  rule(c,860,2,'第七次开火补给，之后每十次补给。');
   rule(c,922,3,'先击落对方全部 3 架飞机就赢了。');
   ui.label(c,'按住滑动选格，松手开火，移出棋盘取消',375,985,25,T.sub);
   c.restore();
