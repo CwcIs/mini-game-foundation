@@ -3951,7 +3951,8 @@ function room(v,l,s) {
   if (s.match) {
     c.fillStyle='rgba(4,16,23,.39)';
     c.fillRect(b.x,b.y,b.w,y-b.y);
-    return;
+    c.fillStyle=ui.gradient(v,'felt',y,710,['rgba(0,10,13,.65)','rgba(7,56,53,.06)','rgba(0,10,17,.52)']);
+    c.fillRect(b.x,y,b.w,b.y+b.h-y);
   }
   for (var i=0;i<22;i++) {
     var t=(i*.283+s.elapsed/6400)%1;
@@ -3969,6 +3970,10 @@ function plate(c,x,y,w,fox,active,loss) {
   c.save();
   c.translate(x,y+23);
   c.scale(w/330,w/330);
+  fill(c,-167,-30,334,67,31,'#0A1519');
+  fill(c,-165,-33,330,60,30,active ? '#153B3D' : '#171F26');
+  edge(c,-165,-33,330,60,30,active ? brass : '#735136',3);
+  art.line(c,-34,-19,-34,13,2,'#956C42');
   ui.display(c,fox ? '红狐' : '白兔',-91,0,30,active ? cream : '#C1CCBF');
   for (var j=0;j<3;j++) art.icon(c,'plane',1+51*j,0,32,j<3-loss ? bright : '#4D5955');
   c.restore();
@@ -5023,7 +5028,7 @@ function quad(c,b,x,y,w,h,offset,color) {
   c.fill();
 }
 
-var sea=['#286269','#2A696F'];
+var sea=['#15505A','#185964'];
 var tile={
   m:['#D9D7C1','#B5AF95'], h:['#EB9A28','#B36412'],
   k:['#D94D35','#8A271C'], d:['#7D8881','#475453'],
@@ -5034,15 +5039,16 @@ function face(c,b,x,y,type,fleet,nose) {
   var p=project(b,x+.5,y+.5);
   var n=b.row || b.cell, u=type==='u', blank=type==='m';
   var palette=fleet || tile[type];
-  var side=u ? '#144951' : palette[1];
+  var side=u ? '#082B36' : palette[1];
   var top=u ? sea[(x+y)%2] : fleet && type==='n' ? palette[1] : palette[0];
-  var depth=blank ? .018 : u ? .043 : .125;
+  var depth=blank ? .018 : u ? .098 : .125;
   var pad=u || blank ? .026 : .022;
   var a=x+pad, d=y+pad, w=1-pad*2;
   quad(c,b,a,d,w,w,0,side);
   quad(c,b,a,d,w,w-depth,0,top);
   if (u) {
-    quad(c,b,a,d,w,.022,0,'rgba(206,255,241,.17)');
+    quad(c,b,a,d,w,.038,0,'rgba(155,247,233,.33)');
+    quad(c,b,a,d,.024,w-depth,0,'rgba(147,227,224,.19)');
     return;
   }
   if (blank) {
@@ -5125,47 +5131,91 @@ function miniature(c,b,data,plane) {
 function deck(c,b,data,own,reveal,revision) {
   var cache=b.cache;
   if (cache) {
-    var size=b.cell*10+60;
+    var size=Math.max(b.cell,b.row || 0)*10+112;
     var key=revision+':'+own+':'+reveal;
     if (cache.revision!==key) {
       var k=cache.canvas.width/size;
       cache.ctx.setTransform(k,0,0,k,0,0);
       cache.ctx.clearRect(0,0,size,size);
-      surface(cache.ctx,{x:30,y:30,cell:b.cell,row:b.row},data,own,reveal);
+      surface(cache.ctx,{x:56,y:56,cell:b.cell,row:b.row},data,own,reveal);
       cache.revision=key;
     }
-    c.drawImage(cache.canvas,b.x-30,b.y-30,size,size);
+    c.drawImage(cache.canvas,b.x-56,b.y-56,size,size);
   } else surface(c,b,data,own,reveal);
 }
 
+// 黄铜轨道的反光在同一个平面上连续，暗部留给棋格接缝。
+function frame(c,b) {
+  var metal=brass;
+  if (c.createLinearGradient) {
+    metal=c.createLinearGradient(b.x,b.y,b.x+10*b.cell,b.y+220);
+    var stops=['#804221','#F6BD63','#FFF1AF','#A75C28','#E29339','#FFE39B','#975326','#F7BA5A'];
+    for (var j=0;j<stops.length;j++) metal.addColorStop(j/(stops.length-1),stops[j]);
+  }
+  function rim(w,z,color) { quad(c,b,-w,-w,10+2*w,10+2*w,z,color); }
+  rim(.32,21,'rgba(0,7,13,.62)');
+  rim(.3,14,'#251317');
+  rim(.29,9,'#804521');
+  rim(.28,4,'#451F15');
+  rim(.28,0,metal);
+  rim(.23,0,'#552C1B');
+  rim(.20,0,'#13232B');
+  rim(.095,0,metal);
+  rim(.061,0,'#061D28');
+  for (var i=0;i<10;i++) {
+    for (var side=0;side<2;side++) {
+      var x=side ? 10.115 : -.184;
+      quad(c,b,x,i+.19,.069,.62,0,i===4 || i===5 ? '#FFCF69' : '#54918F');
+    }
+    quad(c,b,i+.18,10.12,.64,.065,0,'#A77440');
+  }
+}
+
+// 航图丝印沿用棋格投影，中心和四个方向的刻度落在格线之间。
+function chart(c,b) {
+  c.save();
+  c.strokeStyle='rgba(161,245,224,.23)';
+  c.lineWidth=2;
+  for (var r=1;r<=2;r++) {
+    c.beginPath();
+    for(var i=0;i<=64;i++) {
+      var a=i*Math.PI/32;
+      var p=project(b,5+2*r*Math.cos(a),5+2*r*Math.sin(a));
+      if(i) c.lineTo(p.x,p.y); else c.moveTo(p.x,p.y);
+    }
+    c.stroke();
+  }
+  var tone='rgba(178,250,224,.43)';
+  quad(c,b,4.987,0,.026,10,0,tone);
+  quad(c,b,0,4.982,10,.036,0,tone);
+  for (var k=1;k<10;k++) {
+    quad(c,b,k-.016,4.9,.032,.2,0,cream);
+    quad(c,b,4.92,k-.02,.16,.04,0,cream);
+  }
+  c.restore();
+}
+
 function surface(c,b,data,own,reveal) {
-  // 三层木质底座、黄铜包边和内嵌槽。
-  quad(c,b,-.24,-.24,10.48,10.48,17,'rgba(3,9,17,.57)');
-  quad(c,b,-.2,-.2,10.4,10.4,13,'#391F1C');
-  quad(c,b,-.2,-.2,10.4,10.4,8,'#885032');
-  quad(c,b,-.2,-.2,10.4,10.4,3,'#391F1C');
-  quad(c,b,-.2,-.2,10.4,10.4,0,'#C98442');
-  quad(c,b,-.18,-.18,10.36,10.36,0,'#512D21');
-  quad(c,b,-.12,-.12,10.24,10.24,0,'#734925');
-  quad(c,b,-.09,-.09,10.18,10.18,0,'#EECC89');
-  quad(c,b,-.04,-.04,10.08,10.08,0,ink);
+  frame(c,b);
   for (var i=0;i<100;i++) {
     var type=board.stateOf(data,i,own,reveal);
     var fleet=own && (type==='p' || type==='n') ? board.FLEET[data.grid[i]-1] : null;
     face(c,b,i%10,Math.floor(i/10),type,fleet,type==='k' && data.nose[i]);
   }
+  if (!own && !reveal) chart(c,b);
   // 整块棋盘共享一道柔光，避免每格重复高光。
   if (c.createLinearGradient) {
     var light=c.createLinearGradient(b.x,b.y,b.x+b.cell*3,b.y+(b.row || b.cell)*10);
-    light.addColorStop(0,'rgba(154,231,214,.18)');
-    light.addColorStop(.48,'rgba(88,161,159,.04)');
-    light.addColorStop(1,'rgba(0,21,28,.17)');
+    light.addColorStop(0,'rgba(137,244,228,.26)');
+    light.addColorStop(.48,'rgba(83,167,161,.03)');
+    light.addColorStop(1,'rgba(0,17,30,.34)');
     quad(c,b,0,0,10,10,0,light);
   }
   for (var r=0;r<4;r++) {
     var corner=project(b,r%2 ? 10.13 : -.13,r<2 ? -.13 : 10.13);
-    art.disk(c,corner.x,corner.y,b.cell*.064,brass);
-    art.disk(c,corner.x,corner.y,b.cell*.029,ink);
+    art.disk(c,corner.x,corner.y,12,'#402317');
+    art.disk(c,corner.x,corner.y,9,'#EFAE51');
+    art.line(c,corner.x-4,corner.y+4,corner.x+4,corner.y-4,3,'#683B26');
   }
   if (own || reveal) {
     for (var k=0;k<data.planes.length;k++) miniature(c,b,data,data.planes[k]);
@@ -5175,8 +5225,8 @@ function surface(c,b,data,own,reveal) {
 function axes(c,b,aim) {
   for (var i=0;i<N;i++) {
     var x=project(b,i+.5,0),y=project(b,0,i+.5);
-    ui.label(c,String.fromCharCode(65+i),x.x,x.y-24,24,aim && aim.x===i ? '#FF7953' : cream,'bold','center','#2F211C',5);
-    ui.label(c,i+1,y.x-30,y.y,23,aim && aim.y===i ? '#FF7953' : cream,'bold','center','#2F211C',5);
+    ui.label(c,String.fromCharCode(65+i),x.x,x.y-35,28,aim && aim.x===i ? '#FF7953' : cream,'bold','center','#2F211C',5);
+    ui.label(c,i+1,y.x-48,y.y,28,aim && aim.y===i ? '#FF7953' : cream,'bold','center','#2F211C',5);
   }
 }
 
@@ -5241,8 +5291,38 @@ function tracking(s) {
     point:fromIndex(s.aiPlan.index), far:.74+(FAR-.74)*(1-ease((1420-left)/185)+ease((155-left)/155))};
 }
 
+// 弹着以实际格心为原点。空弹只有水纹，命中有火星，击落再加一层烟团。
+function impact(c,b,shot) {
+  var down=shot.state==='destroy', miss=shot.state==='miss';
+  var t=(1600-shot.ttl)/(down ? 640 : 420);
+  if (t>=1 || t<0) return;
+  var p=center(b,shot), size=(b.row || b.cell)*(down ? 1.45 : 1);
+  var radius=size*(.15+.96*(1-Math.pow(1-t,3)));
+  c.save();
+  c.translate(p.x,p.y);
+  c.globalAlpha=1-t;
+  c.save();
+  c.scale(1,.75);
+  ring(c,0,0,radius,miss ? '#A1F7FF' : '#FFD582');
+  if (miss) ring(c,0,0,radius*.57,cream);
+  c.restore();
+  if (!miss) {
+    for(var j=0;j<(down ? 15 : 9);j++) {
+      var a=2.4*j, dx=Math.cos(a),dy=Math.sin(a);
+      var len=radius*(.7+.21*(j%4));
+      if (down && j<6) {
+        art.disk(c,dx*radius*.45,dy*radius*.34-size*t*.75,size*(.12+.17*t),'rgba(58,40,39,.68)');
+      }
+      art.line(c,dx*len*.7,dy*len*.7,dx*len,dy*len,4,j%2 ? cream : '#FF971E');
+    }
+    art.spark(c,0,0,size*(1-t)*.84,'#FF8D17','#BD3B12');
+    art.spark(c,0,0,size*(1-t)*.6,'#FFF8C9');
+  }
+  c.restore();
+}
+
 function defense(c,b,s,track) {
-  var p=track.point, m=center(b,p), n=b.row || b.cell;
+  var p=track.point, n=b.row || b.cell;
   var shields=s.match.player.shields;
   for (var i=0;i<shields.length;i++) {
     var a=center(b,fromIndex(shields[i]));
@@ -5250,13 +5330,7 @@ function defense(c,b,s,track) {
     art.spark(c,a.x+n*.28,a.y-n*.28,8,'#FFD26D',ink);
   }
   if (!track.fired) cursor(c,b,track.p,true,track.lock);
-  else {
-    var t=ease((440-s.aiTimer)/440);
-    c.save();
-    c.globalAlpha=1-t*.85;
-    ring(c,m.x,m.y,n*(.22+.67*t),s.lastAi.state==='miss' ? '#FFFFFF' : red);
-    c.restore();
-  }
+  else impact(c,b,s.lastAi);
   var result=track.fired ? (s.lastAi.state==='miss' ? '未中' : s.lastAi.state==='hit' ? '击中' : '击落') : '锁定';
   var text=track.lock>0 ? '对手'+result+'  '+board.coord(p) : '对手正在选点…';
   if (track.fired && s.match.player.retries.indexOf(s.aiPlan.index)>=0) text='护航生效 · 仅击中  '+board.coord(p);
@@ -5264,7 +5338,7 @@ function defense(c,b,s,track) {
 }
 
 module.exports={project:project,center:center,pick:pick,deck:deck,axes:axes,cursor:cursor,highlight:highlight,
-  tracking:tracking,defense:defense};
+  impact:impact,tracking:tracking,defense:defense};
 
 };
 __registry["src/render/battle-view.js"] = function(module, exports, require){
@@ -5293,7 +5367,7 @@ function layout(g) {
   var dist=(span-side-44)/2;
   var l={wide:true,top:top,distance:dist,seat:614,plate:Math.min(420,side*.95),
     actorWidth:Math.min(425,side*.9),line:788,foot:953};
-  l.board={x:375-size/2,y:186,cell:size/10,row:70,h:700};
+  l.board={x:375-size/2,y:204,cell:size/10,row:68,h:680};
   var width=Math.min(side-92,292);
   l.own={x:375-dist-width/2,y:850,cell:width/10,paper:true};
   var count=cards.list.length, cw=Math.min(194,(size+100)/count);
@@ -5346,8 +5420,7 @@ function overlays(v,s,b,aim,guard) {
   }
   if (!aim) {
     if (!guard && s.lastPlayer && !s.lastPlayer.cross && s.lastPlayer.ttl>0) {
-      var last=table.center(b,s.lastPlayer);
-      board.pulse(c,{x:last.x-n*(s.lastPlayer.x+.5),y:last.y-n*(s.lastPlayer.y+.5),cell:n},s.lastPlayer);
+      table.impact(c,b,s.lastPlayer);
     }
     return;
   }
@@ -5409,8 +5482,9 @@ function mainBoard(v,s,l,review,guard,track,aim,tip) {
 
 function fleet(v,s,l,review) {
   var c=v.c,b=l.own,data=s.match.player,w=b.cell*10;
-  fill(c,b.x-6,b.y-6,w+12,w+12,6,'#0B2125');
-  edge(c,b.x-5,b.y-5,w+10,w+10,6,gold,2);
+  fill(c,b.x-17,b.y-10,w+34,w+34,16,'#031316');
+  fill(c,b.x-15,b.y-15,w+30,w+30,14,ui.gradient(v,'map-rim',b.y-15,w+30,['#F2C27E','#9B6437','#59351F','#D6984D']));
+  fill(c,b.x-10,b.y-10,w+20,w+20,10,'#0B2125');
   board.paint(c,b,data,true,false,s.aiClicks);
   if (!review) board.pulse(c,b,s.lastAi);
   var shield=data.shields.length ? '护航 '+data.shields.map(function (i) {
@@ -5423,7 +5497,8 @@ function fleet(v,s,l,review) {
     stamps.emblem(c,'shield',x,cy,.27,ink);
   }
   var last=s.lastPlayer, center=b.x+w/2, right=375+l.distance;
-  label(c,shield || '我方布阵',center,l.line,30,shield ? gold : '#C1D8CE');
+  if (!shield) ui.wings(c,center,l.line,86,.64,gold);
+  label(c,shield || '我方布阵',center,l.line,shield ? 27 : 34,shield ? gold : paper);
   var selected=s.hand.drag || s.hand.selected;
   if (!review && selected && selected.id==='radar') {
     radar.panel(v,l,s.hand.preview || s.hand.region);
@@ -5443,9 +5518,12 @@ function fleet(v,s,l,review) {
     label(c,'白兔获得「'+s.lastAi.reward.name+'」',right,1120,30,gold);
   }
   if (!last) {
-    label(c,'击落三架敌机',right,889,35,paper);
-    label(c,'点选棋格寻找机头',right,957,29,'#B5CEC6');
-    label(c,'长按看牌 · 拖动使用',right,1007,29,'#B5CEC6');
+    ui.wings(c,right,l.line,86,.64,gold);
+    label(c,'作战目标',right,l.line,34,paper);
+    art.icon(c,'target',right,889,78,gold);
+    ui.display(c,'击落三架敌机',right,983,43,paper);
+    label(c,'点选棋格寻找机头',right,1056,33,'#C2E1DA');
+    label(c,'长按看牌 · 拖动使用',right,1112,32,'#C2E1DA');
     return;
   }
   var waiting=s.phase==='ai' && !s.aiPlan.fired;
@@ -6310,7 +6388,9 @@ function hand(v,s) {
     c.scale(zoom,zoom);
     c.rotate(active ? 0 : (i-(cards.length-1)/2)*.05);
     c.translate(-mid,-height/2);
-    fill(c,0,7,w,height,14,'rgba(0,11,14,.65)');
+    fill(c,-5,9+lift*.66,w+10,height+6,18,'rgba(0,7,12,.38)');
+    fill(c,0,9,w,height,14,'#2C1710');
+    fill(c,0,5,w,height,14,used ? '#263437' : '#945823');
     if (active || pulse>0) {
       edge(c,-2,-2,w+4,height+4,16,'#FEC651',6);
       edge(c,-6,-6,w+12,height+12,20,'rgba(255,204,97,.29)',4);
