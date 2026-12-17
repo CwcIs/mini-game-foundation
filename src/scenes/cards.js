@@ -3,31 +3,69 @@
 var model = require('./airplane-model');
 var N = model.SIZE;
 var cards = [
-  { id:'shield', weight:10, name:'护航', effect:'抵挡击落', hint:'选我方一格 · 机头首次被击只算击中' },
-  { id:'cross', weight:15, name:'十字', effect:'扩散五格', hint:'选敌方中心格 · 同时攻击上下左右' },
-  { id:'scan', weight:30, name:'侦察', effect:'查看一格', hint:'选敌方一格 · 查看后仍可开火' },
-  { id:'skip', weight:30, name:'禁飞', effect:'跳过对手', hint:'选择开火点 · 对手跳过下一回合' },
-  { id:'radar', weight:15, name:'雷达', effect:'探测区域内有无敌机', hint:'最多框选 4×4 格 · 只报有无敌机' }
+  { id:'shield', weight:15, name:'护航', effect:'护住机头一次', hint:'选我方一格 · 机头首次被击只算击中' },
+  { id:'cross', weight:20, name:'十字', effect:'十字轰炸最多五格', hint:'选敌方中心格 · 同时攻击上下左右' },
+  { id:'scan', weight:30, name:'侦察', effect:'看一格，再开火', hint:'选敌方一格 · 查看后仍可开火' },
+  { id:'skip', weight:10, name:'禁飞', effect:'让对手停一回合', hint:'选择开火点 · 对手跳过下一回合' },
+  { id:'radar', weight:25, name:'雷达', effect:'探敌范围最大 4×4', hint:'最多框选 4×4 格 · 只报有无敌机' }
 ];
 var RADAR_LIMIT=4;
 
 function hand() {
   var counts={};
-  for (var i=0;i<cards.length;i++) counts[cards[i].id]=1;
-  return {counts:counts,selected:null,drag:null,peek:null,held:0,intel:[],fx:null,supply:null,
+  for (var i=0;i<cards.length;i++) counts[cards[i].id]=+(cards[i].id==='scan' || cards[i].id==='cross');
+  return {counts:counts,used:false,selected:null,drag:null,peek:null,held:0,intel:[],fx:null,supply:null,
     region:null,preview:null,report:null};
 }
 
-function draw(rng) {
-  var roll=rng()*100;
-  for (var i=0;i<cards.length;i++) {
-    roll-=cards[i].weight;
-    if (roll<0) return cards[i];
+function draw(rng,pool) {
+  pool=pool || cards;
+  var total=pool.reduce(function (sum,c) { return sum+c.weight; },0);
+  var roll=rng()*total;
+  for (var i=0;i<pool.length;i++) {
+    roll-=pool[i].weight;
+    if (roll<0) return pool[i];
   }
-  return cards[cards.length-1];
+  return pool[pool.length-1];
+}
+
+function total(h) {
+  return cards.reduce(function (sum,c) { return sum+h.counts[c.id]; },0);
+}
+
+// 双方分别按损失序号使用同一串随机数，候选不受选牌和操作速度影响。
+function offer(rng,loss) {
+  var pool=cards.slice(), options=[];
+  while (options.length<(loss===2 ? 3 : 2)) {
+    var card=draw(rng,pool);
+    options.push(card);
+    pool.splice(pool.indexOf(card),1);
+  }
+  return options;
+}
+
+// 十次独立公平试验，尾部各占 56/1024。稀有组合后插入一轮混合补给。
+function untilDrop(shots) {
+  return (7-shots%10+10)%10;
+}
+
+function scheduled(previous) {
+  return [cards[0],cards[3],cards[1]][(previous ? previous.round : 0)%3];
+}
+
+function airDrop(rng,previous) {
+  var score=0;
+  for (var i=0;i<10;i++) if (rng()<.5) score++;
+  var tier=previous && previous.tier ? 0 : score<3 ? -1 : score>7 ? 1 : 0;
+  var intel=[cards[2],cards[4]], tactical=[cards[0],cards[1],cards[3]];
+  var first=draw(rng,tier===1 ? tactical : intel);
+  var pool=tier===-1 ? intel : tier===1 ? tactical : [scheduled(previous)];
+  var second=draw(rng,pool.filter(function (c) {return c!==first;}));
+  return {round:(previous ? previous.round : 0)+1,score:score,tier:tier,options:[first,second]};
 }
 
 function supply(h,card) {
+  if (total(h)>=4) return null;
   h.counts[card.id]++;
   h.supply={card:card,age:0};
   return card;
@@ -35,7 +73,7 @@ function supply(h,card) {
 
 function invalid(h,board,id,i) {
   if (id==='cross') return '';
-  if (board.shots[i]) return '已点过，换个格子吧';
+  if (board.shots[i] && (board.retries.indexOf(i)<0 || id==='shield' || id==='scan')) return '已点过，换个格子吧';
   if (id==='shield' && board.shields.indexOf(i)>=0) return '已受保护';
   if (id==='scan' && h.intel.some(function (p) { return model.index(p.x,p.y)===i; })) return '已侦察';
   return '';
@@ -74,7 +112,9 @@ function area(board,cell) {
   var cells = [];
   for (var i=0; i<STEPS.length; i++) {
     var x=cell.x+STEPS[i][0], y=cell.y+STEPS[i][1];
-    if (x<0 || y<0 || x>=N || y>=N || board.shots[model.index(x,y)]) continue;
+    if (x<0 || y<0 || x>=N || y>=N) continue;
+    var index=model.index(x,y);
+    if (board.shots[index] && board.retries.indexOf(index)<0) continue;
     cells.push({ x:x, y:y });
   }
   return cells;
@@ -97,5 +137,5 @@ function spread(board,cell) {
     state:down ? 'destroy' : hits ? 'hit' : 'miss' };
 }
 
-module.exports = { draw:draw, invalid:invalid, supply:supply, duration:850, list:cards, hand:hand,
+module.exports = { untilDrop:untilDrop, scheduled:scheduled, total:total, airDrop:airDrop, draw:draw, offer:offer, invalid:invalid, supply:supply, duration:850, list:cards, hand:hand,
   inspect:inspect, area:area, spread:spread, radarLimit:RADAR_LIMIT, radarRegion:radarRegion, detect:detect };

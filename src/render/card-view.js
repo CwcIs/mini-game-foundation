@@ -96,13 +96,15 @@ function hand(v,s) {
     var dealt=Math.max(0,1-(s.elapsed-i*45)/300);
     var lift=active ? 22 : hover ? 14 : 18*pulse;
     c.save();
-    if (used) c.globalAlpha=.45;
-    else if (s.phase==='ai') c.globalAlpha=.65;
+    if (used) c.globalAlpha=.54;
+    else if (s.phase==='ai' || h.used) c.globalAlpha=.65;
     c.translate(r.x+r.w/2,r.y+r.h/2-lift+Math.min(1,dealt)*Math.min(1,dealt)*36);
     c.scale(zoom,zoom);
     c.rotate(active ? 0 : (i-(cards.length-1)/2)*.05);
     c.translate(-mid,-height/2);
-    fill(c,0,7,w,height,14,'rgba(0,11,14,.65)');
+    fill(c,-5,9+lift*.66,w+10,height+6,18,'rgba(0,7,12,.38)');
+    fill(c,0,9,w,height,14,'#2C1710');
+    fill(c,0,5,w,height,14,used ? '#263437' : '#945823');
     if (active || pulse>0) {
       edge(c,-2,-2,w+4,height+4,16,'#FEC651',6);
       edge(c,-6,-6,w+12,height+12,20,'rgba(255,204,97,.29)',4);
@@ -130,7 +132,11 @@ function hand(v,s) {
       art.disk(c,w-19,18,19,ink);
       ui.label(c,pulse>.1 ? '+1' : '×'+count,w-19,18,21,ivory);
     }
-    ui.display(c,used ? '已用完' : card.name,mid,height-27,28,used ? '#B7C5B9' : ink);
+    if (!used && card.id==='skip' && s.lastPlayer && s.lastPlayer.skipped) {
+      fill(c,10,ph-33,w-20,41,8,'rgba(31,14,37,.9)');
+      ui.label(c,'冷却中',mid,ph-12,25,ivory);
+    }
+    ui.display(c,card.name,mid,height-27,28,used ? '#B7C5B9' : ink);
     c.restore();
   }
 }

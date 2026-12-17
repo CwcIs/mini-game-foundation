@@ -87,7 +87,7 @@ function crate(v,s,b,open,retreat) {
   var bounce=Math.sin(Math.PI*clamp((b.age-clock.fall)/235));
   var hit=b.hits ? 1-clamp(b.since/230) : 0;
   var kick=hit*Math.sin(hit*Math.PI*2);
-  var pressed=!b.card && ui.interaction(v.input,s.layout.chest)===2;
+  var pressed=!b.options && ui.interaction(v.input,s.layout.chest)===2;
   var scale=zoom*(1+kick*.055-retreat*.28-(pressed ? .032 : 0));
   var y=floor-950*(1-fall*fall)-bounce*52+retreat*156;
   c.save();
@@ -102,7 +102,7 @@ function crate(v,s,b,open,retreat) {
 
 function sparkle(v,b,open) {
   var c=v.c, t=b.age;
-  var burst=b.card ? clamp((b.since-88)/530) : 0;
+  var burst=b.card ? 1 : b.options ? clamp((b.since-88)/530) : 0;
   var y=605-open*102;
   glow(v,cx,y,540,423,.45+b.hits*.1);
   c.save();
@@ -116,7 +116,7 @@ function sparkle(v,b,open) {
     art.spark(c,0,-r,3+wave*8,light);
   }
   c.restore();
-  if (!b.hits || b.since>480) return;
+  if (b.card || !b.hits || b.since>480) return;
   var u=clamp(b.since/480);
   c.save();
   c.globalAlpha*=1-u;
@@ -128,12 +128,22 @@ function sparkle(v,b,open) {
   c.restore();
 }
 
-function reveal(v,s,b,f,retreat) {
-  var c=v.c, r=s.layout[b.card.id], t=ease((b.since-185)/430);
-  var x=cx+(r.x+r.w/2-cx)*f;
-  var y=614-110*t-94*Math.sin(t*Math.PI)+(r.y+r.h/2-504)*f-58*Math.sin(f*Math.PI);
-  var scale=(.04+1.06*t)*(1-f)+f*r.w/360;
+function reveal(v,s,b,f,retreat,i) {
+  var card=b.options[i], box=s.layout['offer'+i];
+  var chosen=!!b.card, win=b.card===card;
+  var move=chosen ? ease(b.since/310) : 0;
+  if (chosen && !win && move>=1) return;
+  var c=v.c, r=s.layout[card.id], t=chosen ? 1 : ease((b.since-185)/430);
+  var hover=!chosen && b.since>=clock.ready && ui.interaction(v.input,box);
+  var x=cx+(box.x+box.w/2-cx)*t*(win ? 1-move : 1);
+  var y=614-118*t-92*Math.sin(t*Math.PI)-(hover ? 14 : 0);
+  if (win) {
+    x+=(r.x+r.w/2-cx)*f;
+    y+=(r.y+r.h/2-496)*f-58*Math.sin(f*Math.PI);
+  }
+  var scale=(.04+.96*t+(win ? move*.1 : 0))*(1-f)+f*r.w/360;
   c.save();
+  if (chosen && !win) c.globalAlpha*=1-move;
   // 箱口前沿随箱体一起后退，在卡牌升出前遮住它的下半部分。
   if (retreat<1 && c.clip) {
     c.beginPath();
@@ -147,15 +157,23 @@ function reveal(v,s,b,f,retreat) {
   fill(c,-180,-225,360,450,26,gold);
   fill(c,-173,-218,346,436,22,'#FFF3D6');
   edge(c,-164,-209,328,418,16,'#AA692D',3);
-  stamps.portrait(v,cards.indexOf(b.card),-153,-197,306,306,false);
-  ui.display(c,b.card.name,0,160,57,ink);
+  stamps.portrait(v,cards.indexOf(card),-153,-197,306,306,false);
+  ui.display(c,card.name,0,160,57,ink);
+  if (hover) edge(c,-185,-230,370,460,30,light,6);
+  if (!win && t>.8) {
+    var count=s.hand.counts[card.id];
+    fill(c,-212,251,424,120,22,'#09252A');
+    edge(c,-212,251,424,120,22,hover ? light : '#AB7943',3);
+    ui.label(c,card.effect,0,287,38,light);
+    ui.label(c,count ? '已有 '+count+' 张' : '暂无 · 可补充',0,337,33,count ? '#CBDBD6' : '#72F4D1');
+  }
   c.restore();
 }
 
 function render(v,s) {
   var c=v.c,b=s.chest,r=v.bounds;
-  var open=b.card ? ease((b.since-88)/185) : 0;
-  var retreat=b.card ? clamp((b.since-290)/300) : 0;
+  var open=b.card ? 1 : b.options ? ease((b.since-88)/185) : 0;
+  var retreat=b.card ? 1 : b.options ? clamp((b.since-290)/300) : 0;
   var f=b.card ? ease((b.since-clock.show)/clock.flight) : 0;
   c.save();
   c.globalAlpha=clamp(b.age/240)*(1-f);
@@ -163,19 +181,24 @@ function render(v,s) {
   c.fillRect(r.x,r.y,r.w,r.h);
   if (b.age>=clock.fall) sparkle(v,b,open);
   if (retreat<1) crate(v,s,b,open,retreat);
-  if (!b.card && b.age>=clock.fall) {
+  if (!b.options && b.age>=clock.fall) {
     var left=clock.taps-b.hits;
     var prompt=b.hits ? '再点 '+left+' 次' : '点击宝箱 '+left+' 次';
     ui.wings(c,cx,931,b.hits ? 118 : 162,1.06,gold);
     ui.label(c,prompt,cx,931,46,light,'bold','center',ink,6);
   }
   if (b.card) {
-    c.globalAlpha*=clamp((b.since-505)/140);
+    c.globalAlpha*=clamp((b.since-100)/170);
     ui.wings(c,cx,846,161,.95,gold);
     ui.display(c,'白兔获得补给',cx,846,45,light);
     ui.label(c,b.card.effect,cx,917,35,'#FFF4D5');
+  } else if (b.options && b.since>=clock.ready) {
+    ui.wings(c,cx,941,b.shared ? 282 : 221,1,gold);
+    ui.display(c,b.shared ? '公共补给 · 各选一张' : '选择一张加入手牌',cx,941,46,light);
+  }
+  if (b.options && (b.card || b.since>185)) {
     c.globalAlpha=1;
-    if (b.since>185) reveal(v,s,b,f,retreat);
+    for (var i=0;i<b.options.length;i++) reveal(v,s,b,f,retreat,i);
   }
   c.restore();
 }

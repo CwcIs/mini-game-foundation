@@ -10,11 +10,13 @@ var controls = require('./controls');
 var dialogs = require('./battle-dialogs');
 var cards = require('./cards');
 var chest=require('./chest');
+var fox=require('./fox');
 var state = null;
 
 function layout(g) {
   state.view = ui.view(g);
   state.layout = view.layout(g);
+  if (state.chest) chest.slots(state);
   state.aim = null;
   state.hand.drag = null;
   state.hand.preview = null;
@@ -30,6 +32,8 @@ function enter(g,params) {
   if (custom) match.player = custom;
   state = {
     match: match, placements: custom ? model.placements(custom) : null,
+    foxDraw:model.createRng(seed ^ 0xd4a55a18), publicRng:model.createRng(seed ^ 0x387cb574),
+    fox:cards.hand(), foxRng:model.createRng(seed ^ 0x4e46786f), extra:false, boxes:0,
     hand: cards.hand(), drawRng: model.createRng(seed ^ 0xd4a55a18),
     phase: 'player', elapsed: 0, aiTimer: 0, aiDuration: 0,
     clicks: 0, aiClicks: 0, hits: 0, lastPlayer: null, lastAi: null,
@@ -80,9 +84,11 @@ function selectCard(g,p) {
     state.aim=null;
     hand.region=null;
     hand.report=null;
-    if (!hand.counts[card.id]) {
+    if (hand.used) {
+      notice('本回合已用牌 · 请选择开火点',1200);
+    } else if (!hand.counts[card.id]) {
       hand.selected=null;
-      notice(card.name+'已用完',850);
+      notice(card.name+'暂无库存',850);
     }
     else {
       hand.selected=hand.selected===card ? null : card;
@@ -96,7 +102,7 @@ function selectCard(g,p) {
 
 // 在手指抬起前，拖牌只改变预览。取消、切换场景或失去焦点都不花牌。
 function draggedCard(pointer) {
-  if (!pointer || pointer.startX===undefined) return null;
+  if (state.hand.used || !pointer || pointer.startX===undefined) return null;
   for (var i=0;i<cards.list.length;i++) {
     var card=cards.list[i];
     if (state.hand.counts[card.id]>0 && ui.contains(state.layout[card.id],pointer.startX,pointer.startY)) return card;
@@ -108,6 +114,7 @@ function consume(g,id,p,area) {
   state.hand.fx={id:id,cell:p,area:area,age:0};
   g.audio.cue(id==='radar' ? 'scan' : id);
   if (id==='shield' || id==='scan' || id==='radar') controls.vibrate(g,'light');
+  state.hand.used=true;
   state.hand.counts[id]--;
   state.hand.selected=null;
   state.aim=null;
@@ -198,6 +205,7 @@ function playCell(g,p) {
   if (res.state !== 'miss') state.hits++;
   var down = res.state === 'destroy';
   var message = down ? '击落一架！' : (res.state === 'hit' ? '击中机身，继续找机头' : '未中');
+  if (!cross && enemy.retries.indexOf(i)>=0) message='护航拦截 · 可再次射击该格';
   if (cross) message='十字 '+res.count+' 格 · 击中 '+res.hits+' 格 · 击落 '+res.down+' 架';
   state.aiDuration = cross ? cards.duration+1420 : down ? 1930 : 1780;
   notice(board.coord(p)+'  ·  '+message,state.aiDuration);
@@ -207,11 +215,18 @@ function playCell(g,p) {
     endGame(g,true);
     return;
   }
+  if (down) fox.loot(state,res.down || 1);
+  state.toFox=id!=='skip';
   if (id==='skip') {
     notice('禁飞生效 · 对手跳过一次，请继续开火',1800);
-    return;
   }
-  state.aiPlan=model.aiPlan(own,state.match.rng);
+  nextTurn(g);
+}
+
+function beginFox(g) {
+  state.toFox=false;
+  state.extra=false;
+  state.aiPlan=fox.prepare(state);
   if (!state.aiPlan) {
     endGame(g,true);
     return;
@@ -226,19 +241,55 @@ function aiFire(g) {
   var i=state.aiPlan.index;
   state.aiPlan.fired=true;
   var x=i%model.SIZE, y=Math.floor(i/model.SIZE);
-  var res = model.fire(state.match.player,x,y);
+  var card=state.aiPlan.card, cross=card && card.id==='cross';
+  var res=cross ? cards.spread(state.match.player,{x:x,y:y}) : model.fire(state.match.player,x,y);
+  state.extra=!!card && card.id==='skip';
   state.aiClicks++;
-  state.lastAi = { x: x, y: y, state: res.state, ttl: 1600 };
+  state.lastAi = { skipped:state.extra,card:card,x: x, y: y, state: res.state, ttl: 1600 };
   g.audio.cue(res.state);
   notice('对手选择 '+board.coord(state.lastAi)+' · 未中',1050);
   if (res.state === 'destroy') {
-    notice('我方损失一架飞机',1250);
+    state.boxes=res.down || 1;
+    notice('我方损失 '+state.boxes+' 架飞机',1250);
     controls.vibrate(g,'medium');
   } else if (state.match.player.retries.indexOf(i)>=0) {
     notice('护航拦截 · 机头被击中，飞机仍存活',1900);
   } else if (res.state === 'hit') notice('对手击中了我方飞机',850);
   if (state.match.player.destroyed >= 3) endGame(g,false);
 
+}
+
+function nextTurn(g) {
+  while (state.boxes>0) {
+    state.boxes--;
+    if (cards.total(state.hand)<4) {
+      chest.start(state);
+      return;
+    }
+    cards.offer(state.drawRng,state.match.player.destroyed-state.boxes);
+    notice('手牌已满 · 本次无法补给',1600);
+  }
+  var shots=state.clicks+state.aiClicks;
+  if (!cards.untilDrop(shots) && shots!==state.droppedAt) {
+    state.droppedAt=shots;
+    state.drop=cards.airDrop(state.publicRng,state.drop);
+    var pick=fox.choose(state,state.drop.options);
+    if (cards.total(state.hand)<4) {
+      chest.start(state,state.drop.options,pick);
+      return;
+    }
+    if (cards.supply(state.fox,pick)) state.fox.loot={names:pick.name,age:0};
+    notice('手牌已满 · 跳过公共补给',1600);
+  }
+  if (state.toFox) beginFox(g);
+  else if (state.extra) {
+    state.aiDuration=2050;
+    notice('红狐使用禁飞 · 跳过我方回合',1300);
+    beginFox(g);
+  } else {
+    state.hand.used=false;
+    state.phase='player';
+  }
 }
 
 function target(box,p) {
@@ -282,19 +333,24 @@ function update(dt,g) {
     }
     return;
   }
+  if (state.fox.loot && (state.fox.loot.age+=dt)>1850) state.fox.loot=null;
   if (state.phase==='chest') {
     chest.update(g,state,p,dt);
+    if (!state.chest) nextTurn(g);
     return;
   }
   state.elapsed += dt;
   if (state.phase === 'ai') {
     state.aiTimer -= dt;
+    if (state.aiTimer<=1420 && state.aiPlan.card && !state.aiPlan.announced) {
+      state.aiPlan.announced=true;
+      g.audio.cue(state.aiPlan.card.id==='radar' ? 'scan' : state.aiPlan.card.id);
+    }
     if (state.aiTimer<=440 && !state.aiPlan.fired) aiFire(g);
     if (state.aiTimer<=0 && !state.over) {
       g.input.reset();
       state.aiPlan=null;
-      state.phase='player';
-      if (state.lastAi.state==='destroy') chest.start(state);
+      nextTurn(g);
     }
     return;
   }

@@ -5,6 +5,7 @@
  */
 
 import table from '../src/render/table.js';
+import chest from '../src/scenes/chest.js';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 
@@ -38,6 +39,27 @@ function makeGame(overrides) {
   const platform = createMock({screen:{width:1186,height:667,dpr:2},...overrides});
   const ctx = main.boot({ platform, autoStart: false, logLevel: 'error' });
   return Object.assign({ platform }, ctx);
+}
+
+function openSupplyIfNeeded(game, scene) {
+  const {state, layout} = scene.debug(game.g);
+  if (state.phase !== 'chest') return;
+  const box = layout.chest;
+  const p = game.g.viewport.toScreen(box.x + box.w/2, box.y + box.h/2);
+  frames(game.app, game.platform, Math.ceil(chest.fall/16)+1);
+  for (let i=0; i<chest.taps; i++) {
+    game.platform.__touch('start', p.x, p.y);
+    game.platform.__touch('end', p.x, p.y);
+    frames(game.app, game.platform, 1);
+  }
+  frames(game.app, game.platform, Math.ceil(chest.ready/16)+1);
+  const left=layout.offer0;
+  const pick=game.g.viewport.toScreen(left.x+left.w/2,left.y+left.h/2);
+  game.platform.__touch('start',pick.x,pick.y);
+  game.platform.__touch('end',pick.x,pick.y);
+  frames(game.app,game.platform,1);
+  frames(game.app, game.platform, Math.ceil((chest.show+chest.flight)/16)+1);
+  assert.equal(state.phase, 'player');
 }
 
 function frames(app, platform, count, ms) {
@@ -407,6 +429,7 @@ await test('首页 → 对局 → 点机头击落 → AI 回手', () => {
   const afterAi = scene.debug(game.g).state;
   const shots = afterAi.match.player.shots.reduce((sum, v) => sum + v, 0);
   assert.ok(shots >= 1, 'AI 应在我方棋盘落子');
+  openSupplyIfNeeded(game, scene);
   assert.equal(afterAi.phase, 'player');
 });
 
@@ -450,6 +473,7 @@ await test('打满 3 架进入结算，再来一局重开', () => {
     game.platform.__touch('end', point.x, point.y);
     frames(game.app, game.platform, 1);
     frames(game.app, game.platform, Math.ceil(state.aiDuration/16)+2);
+    openSupplyIfNeeded(game, scene);
   }
 
   const over = scene.debug(game.g).state;
