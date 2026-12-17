@@ -282,5 +282,5 @@ function defense(c,b,s,track) {
   return text;
 }
 
-module.exports={center:center,pick:pick,deck:deck,axes:axes,cursor:cursor,highlight:highlight,
+module.exports={project:project,center:center,pick:pick,deck:deck,axes:axes,cursor:cursor,highlight:highlight,
   tracking:tracking,defense:defense};

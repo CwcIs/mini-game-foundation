@@ -4,7 +4,7 @@ var draw=require('./draw');
 var art=require('./icons');
 var stamps=require('./card-view');
 var cards=require('../scenes/cards').list;
-var tones=['#087D78','#B53E26','#265787','#713261'];
+var tones=['#087D78','#B53E26','#265787','#713261','#88601B'];
 var gold='#FFCF74';
 var period=3000;
 var spread=620, hold=960, close=310;
@@ -62,7 +62,7 @@ function render(v,box,time) {
   var radius=514;
   c.translate(0,radius);
   for (var i=0;i<cards.length;i++) {
-    var angle=(i-1.5)*(.119+.173*fan);
+    var angle=(i/(cards.length-1)-.5)*(.357+.519*fan);
     c.save();
     c.rotate(angle);
     c.translate(0,-radius);

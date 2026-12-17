@@ -93,14 +93,14 @@ function render(v,l,s) {
   if (s.showCards) {
     ui.label(c,'前两次损失飞机时，点宝箱三次公开抽一张',375,297,24,T.sub);
     for (var i=0;i<cards.length;i++) {
-      var y=400+i*158;
-      draw.fillRoundRect(c,78,y-65,594,130,18,'#103D41');
-      stamps.portrait(v,i,90,y-50,150,100,false);
-      ui.label(c,cards[i].name,257,y-24,30,'#EBC17D','bold','left');
-      ui.label(c,'补给概率 '+cards[i].weight+'%',640,y-24,23,'#EBC17D','bold','right');
-      ui.label(c,cards[i].hint,257,y+23,22,'#FFF3D9','normal','left');
+      var y=386+i*125;
+      draw.fillRoundRect(c,78,y-57,594,114,18,'#103D41');
+      stamps.portrait(v,i,90,y-45,135,90,false);
+      ui.label(c,cards[i].name,243,y-23,30,'#EBC17D','bold','left');
+      ui.label(c,'补给概率 '+cards[i].weight+'%',650,y-23,23,'#EBC17D','bold','right');
+      ui.label(c,cards[i].hint,243,y+22,22,'#FFF3D9','normal','left');
     }
-    ui.label(c,'同类牌可叠加 · 禁飞不能连续使用',375,972,24,T.sub);
+    ui.label(c,'同类牌可叠加 · 禁飞不能连续使用',375,986,24,T.sub);
     c.restore();
     return;
   }

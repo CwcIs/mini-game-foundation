@@ -7,7 +7,7 @@ var draw = require('./draw');
 var cards = require('../scenes/cards').list;
 var fill=draw.fillRoundRect, edge=draw.strokeRoundRect;
 var ivory='#FFF3D6', gold='#E8BB71', ink='#10343A';
-var colors=['#087D78','#BD4833','#285B87','#75436A'];
+var colors=['#087D78','#BD4833','#285B87','#75436A','#88601B'];
 var SHIELD=[-26,-23,0,-34,26,-23,24,6,17,20,0,33,-17,20,-24,6];
 var ARROW=[0,-36,11,-20,5,-20,5,-8,-5,-8,-5,-20,-11,-20];
 var WING=[-32,-10,-10,-10,-10,12,-25,6];
@@ -35,6 +35,15 @@ function emblem(c,id,x,y,k,color) {
     disk(-6,-6,20,color);
     art.spark(c,-6,-6,14,gold);
     line(-18,-13,-14,-17,3);
+  } else if (id==='radar') {
+    disk(0,0,32,ivory);
+    disk(0,0,27,'#16493A');
+    disk(0,0,18,'#A3F4B4');
+    disk(0,0,15,'#16493A');
+    line(-26,0,26,0,2,'#A3F4B4');
+    line(0,-26,0,26,2,'#A3F4B4');
+    art.polygon(c,0,0,1,[0,0,10,-24,20,-17,25,-7],'#B9FF70');
+    disk(0,0,4,ivory);
   } else {
     for (var j=0;j<2;j++) {
       art.polygon(c,0,0,1,WING,gold);
@@ -50,9 +59,10 @@ function emblem(c,id,x,y,k,color) {
   c.restore();
 }
 
-// 图集顺序与 cards.list 一致。原图加载期间用绘制的徽章兜底。
+// 原四张牌共用 2×2 图集，雷达使用独立牌面。加载期间用徽章兜底。
 function portrait(v,i,x,y,w,h,used) {
-  var c=v.c, atlas=v.illustrations && v.illustrations.cards;
+  var single=cards[i].id==='radar';
+  var c=v.c, atlas=v.illustrations && v.illustrations[single ? 'radar' : 'cards'];
   var tone=used ? '#435859' : colors[i];
   fill(c,x,y,w,h,9,tone);
   c.save();
@@ -64,7 +74,8 @@ function portrait(v,i,x,y,w,h,used) {
       draw.pathRoundRect(c,x,y,w,h,9);
       c.clip();
     }
-    c.drawImage(atlas,i%2*sw+1,Math.floor(i/2)*sh+1,sw-2,sh-2,x,y,w,h);
+    if (single) c.drawImage(atlas,x,y,w,h);
+    else c.drawImage(atlas,i%2*sw+1,Math.floor(i/2)*sh+1,sw-2,sh-2,x,y,w,h);
   } else {
     emblem(c,cards[i].id,x+w/2,y+h/2,h/100,tone);
   }
@@ -89,7 +100,7 @@ function hand(v,s) {
     else if (s.phase==='ai') c.globalAlpha=.65;
     c.translate(r.x+r.w/2,r.y+r.h/2-lift+Math.min(1,dealt)*Math.min(1,dealt)*36);
     c.scale(zoom,zoom);
-    c.rotate(active ? 0 : (i-1.5)*.067);
+    c.rotate(active ? 0 : (i-(cards.length-1)/2)*.05);
     c.translate(-mid,-height/2);
     fill(c,0,7,w,height,14,'rgba(0,11,14,.65)');
     if (active || pulse>0) {
@@ -149,7 +160,7 @@ function inspect(v,s) {
   ui.label(c,lines[0],0,169,29,tone);
   ui.label(c,lines[1],0,213,28,ink);
   fill(c,-219,247,438,46,10,tone);
-  ui.label(c,'拖到棋盘使用  ·  松手收起',0,271,24,ivory);
+  ui.label(c,h.peek.id==='radar' ? '框选后确认  ·  仍可开火' : '拖到棋盘使用  ·  松手收起',0,271,24,ivory);
   c.restore();
 }
 

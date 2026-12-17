@@ -9,6 +9,7 @@ import cards from '../src/scenes/cards.js';
 import model from '../src/scenes/airplane-model.js';
 
 const STEP = 1000 / 60;
+const STARTING_HAND = { shield:1, cross:1, scan:1, skip:1, radar:1 };
 
 function launch({ screen={width:1280,height:720,dpr:1}, saved } = {}) {
   const platform = mock.create({ screen });
@@ -330,7 +331,7 @@ test('不同宽高比下主要点击区位于安全区内，窗口变化后仍�
   tap('back');
   tap('start');
   assert.equal(app.currentName, 'battle');
-  for (const screen of [wide, tall, compact]) check(screen, ['board', 'own', 'pause', 'shield', 'cross', 'scan', 'skip']);
+  for (const screen of [wide, tall, compact]) check(screen, ['board', 'own', 'pause', ...Object.keys(STARTING_HAND), 'radarConfirm', 'radarCancel']);
   tap(99);
   assert.ok(debug().state.match.enemy.shots[99] > 0);
 });
@@ -381,6 +382,126 @@ test('侦察不落子，可接十字同时结算机头和相邻机身，一次�
   assert.equal(state.aiClicks,1);
 });
 
+test('雷达双向框选最多 4×4，重选后只检测最终矩形，不落子或暴露机身', () => {
+  const {state,tap,touch,writes}=battle();
+  const h=state.hand;
+  const before=JSON.stringify(state.match);
+  tap('radar');
+  tap('radarConfirm');
+  assert.equal(h.counts.radar,1);
+  touch('start',99);
+  touch('move',77);
+  assert.deepEqual(h.preview,{x:7,y:7,w:3,h:3});
+  assert.equal(h.report,null);
+  touch('end',0);
+  assert.deepEqual(h.region,{x:6,y:6,w:4,h:4});
+  // 此种子下两端均为空，矩形内部有机身，没有机头。
+  touch('start',53);
+  touch('end',60);
+  assert.deepEqual(h.region,{x:0,y:5,w:4,h:2});
+  assert.equal(h.counts.radar,1);
+  assert.equal(h.fx,null);
+  tap('radarConfirm');
+  assert.match(state.notice,/发现敌机/);
+  assert.doesNotMatch(state.notice,/未发现|机头|机身/);
+  assert.equal(h.counts.radar,0);
+  assert.equal(h.selected,null);
+  assert.equal(h.region,null);
+  assert.deepEqual(h.intel,[]);
+  assert.deepEqual(h.report,{region:{x:0,y:5,w:4,h:2},found:true});
+  assert.equal(h.fx.cell,null);
+  assert.equal(JSON.stringify(state.match),before);
+  assert.equal(state.phase,'player');
+  assert.equal(state.clicks,0);
+  assert.equal(state.hits,0);
+  assert.equal(writes(),0);
+  tap(53);
+  assert.equal(h.report,null);
+  assert.equal(state.clicks,1);
+  assert.equal(state.phase,'ai');
+});
+
+test('雷达边缘点选可分别微调宽高，暂停保留选区，取消或中断不消耗', () => {
+  const {state,layout,tap,touch,step,platform}=battle();
+  const h=state.hand;
+  function adjust(axis,delta) {
+    const {box}=layout.radarSteps.find(b=>b.axis===axis && b.delta===delta);
+    tap({x:box.x+box.w/2,y:box.y+box.h/2});
+  }
+  tap('radar');
+  tap(99);
+  for (let i=0;i<4;i++) adjust('w',1);
+  assert.deepEqual(h.region,{x:6,y:9,w:4,h:1});
+  adjust('h',1);
+  adjust('w',-1);
+  tap('pause');
+  tap('resume');
+  assert.deepEqual(h.region,{x:6,y:8,w:3,h:2});
+  touch('start',12);
+  touch('move',44);
+  platform.__resize();
+  step();
+  touch('end',44);
+  assert.equal(h.preview,null);
+  assert.deepEqual(h.region,{x:6,y:8,w:3,h:2});
+  tap('radarCancel');
+  assert.equal(h.selected,null);
+  assert.equal(h.region,null);
+  assert.equal(h.counts.radar,1);
+  assert.equal(state.clicks,0);
+});
+
+test('雷达选区支持取消和换牌，拖牌到空格只预选 1×1，确认后才扣牌', () => {
+  const {state,layout,tap,touch}=battle();
+  const h=state.hand;
+  tap('radar');
+  touch('start',0);
+  touch('move',33);
+  touch('cancel',33);
+  assert.equal(h.region,null);
+  touch('start',33);
+  touch('end',{x:layout.board.x-20,y:layout.board.y+50});
+  assert.equal(h.region,null);
+  tap(99);
+  assert.deepEqual(h.region,{x:9,y:9,w:1,h:1});
+  tap('radar');
+  assert.equal(h.selected,null);
+  assert.equal(h.region,null);
+  tap('radar');
+  tap(77);
+  tap('scan');
+  assert.equal(h.region,null);
+  assert.equal(h.selected.id,'scan');
+  touch('start','radar');
+  touch('move',44);
+  touch('end',0);
+  assert.deepEqual(h.region,{x:0,y:0,w:1,h:1});
+  assert.deepEqual(h.counts,STARTING_HAND);
+  tap('radarConfirm');
+  assert.match(state.notice,/未发现敌机/);
+  assert.equal(h.counts.radar,0);
+  assert.deepEqual(h.intel,[]);
+  assert.equal(state.clicks,0);
+  assert.equal(state.phase,'player');
+});
+
+test('宝箱补给雷达可叠加，扫描已击落飞机不报敌情', () => {
+  const {state,tap,until}=battle();
+  const nose=state.match.enemy.planes[0].nose;
+  state.drawRng=()=>.95;
+  tap(nose);
+  finishTurn(state,tap,until);
+  assert.equal(state.hand.counts.radar,2);
+  tap('radar');
+  tap(nose);
+  tap('radarConfirm');
+  assert.match(state.notice,/未发现敌机/);
+  assert.equal(state.hand.counts.radar,1);
+  assert.equal(state.clicks,1);
+  assert.equal(state.aiClicks,1);
+  assert.equal(state.phase,'player');
+});
+
 test('禁飞跳过一次，取消、无效点、暂停和对手回合不扣牌', () => {
   const { state,tap,until,step }=battle();
   const enemy=state.match.enemy;
@@ -427,7 +548,7 @@ test('十字角落不跨行，无可用点时保留卡牌', () => {
   assert.equal(enemy.shots[9],0);
 });
 
-test('十字同时击落最后两架时只结算一次，重新开局四张牌恢复', () => {
+test('十字同时击落最后两架时只结算一次，重新开局初始手牌恢复', () => {
   const {state,tap,until,writes,debug}=battle();
   const enemy=model.boardFromPlacements([{x:3,y:4,dir:2},{x:5,y:4,dir:0},{x:4,y:9,dir:3}]);
   assert.ok(enemy);
@@ -440,7 +561,7 @@ test('十字同时击落最后两架时只结算一次，重新开局四张牌�
   assert.equal(writes(),1);
   until(()=>state.modal==='result','展示结算');
   tap('restart');
-  assert.deepEqual(debug().state.hand.counts,{shield:1,cross:1,scan:1,skip:1});
+  assert.deepEqual(debug().state.hand.counts,STARTING_HAND);
 });
 
 test('拖牌过程中预览，不落子；退出棋盘或系统中断时不消费', () => {
@@ -455,7 +576,7 @@ test('拖牌过程中预览，不落子；退出棋盘或系统中断时不消�
   touch('start','scan');
   touch('move',33);
   touch('end',{x:layout.board.x-10,y:layout.board.y+40});
-  assert.deepEqual(state.hand.counts,{shield:1,cross:1,scan:1,skip:1});
+  assert.deepEqual(state.hand.counts,STARTING_HAND);
   assert.equal(state.hand.intel.length,0);
   assert.equal(state.clicks,0);
 });
@@ -488,7 +609,7 @@ test('长按查看大图不会选牌或耗牌，预览后可继续拖动', () =>
   touch('end','scan');
   assert.equal(state.hand.peek,null);
   assert.equal(state.hand.selected,null);
-  assert.deepEqual(state.hand.counts,{shield:1,cross:1,scan:1,skip:1});
+  assert.deepEqual(state.hand.counts,STARTING_HAND);
   touch('start','skip');
   step(25);
   touch('move',17);
@@ -633,7 +754,7 @@ test('封面叠牌可点击提前展开，查看说明时暂停，不影响开�
   assert.equal(debug().state.shuffle,paused);
   tap('close');
   tap('start');
-  assert.deepEqual(debug().state.hand.counts,{shield:1,cross:1,scan:1,skip:1});
+  assert.deepEqual(debug().state.hand.counts,STARTING_HAND);
   assert.equal(debug().state.hand.selected,null);
 });
 
@@ -643,13 +764,13 @@ test('补给权重覆盖完整区间，每次只抽一次',()=>{
     const card=cards.draw(()=>i/10000);
     totals[card.id]=(totals[card.id]||0)+1;
   }
-  assert.deepEqual(totals,{shield:1000,cross:1500,scan:4500,skip:3000});
+  assert.deepEqual(totals,{shield:1000,cross:1500,scan:3000,skip:3000,radar:1500});
 });
 
 test('前两次被击落各补一张，重复叠加，最后一架不抽，暂停不重复结算',()=>{
   const {state,tap,step,until}=battle();
   let draws=0;
-  state.drawRng=()=>{draws++;return .55;};
+  state.drawRng=()=>{draws++;return .40;};
   for(let i=1;i<=3;i++){
     tap(emptyCell(state.match.enemy));
     until(()=>state.aiClicks===i,'红狐落子');

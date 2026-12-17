@@ -140,7 +140,7 @@ function bundleH5(entryId) {
   }
   // Pages 的图片请求可能晚于首帧，关键插画随脚本送达并在启动前解码。
   const cover = {};
-  for (const file of ['cards.png','cabin.jpg','title.png','duel.png','chest.png']) {
+  for (const file of ['cards.png','radar.jpg','cabin.jpg','title.png','duel.png','chest.png']) {
     const mime = file.endsWith('.jpg') ? 'jpeg' : 'png';
     const data = fs.readFileSync(path.join(ROOT,'assets',file)).toString('base64');
     cover[path.parse(file).name] = 'data:image/'+mime+';base64,'+data;

@@ -10,6 +10,7 @@ var gold='#FFD27B', white='#FFF7DB', ink='#101E29';
 var styles={
   shield:['护航就位','#086E68','#6AFFDF'],
   scan:['侦察报告','#184981','#74DEFF'],
+  radar:['雷达扫描','#1E5B42','#B5FFBE'],
   cross:['十字扩散','#A63414','#FFAC40'],
   skip:['禁飞令','#602459','#FF97DC']
 };
@@ -54,7 +55,9 @@ function ribbon(v,s,fx,t,style,below) {
   stamps.portrait(v,index,-111,-77,222,154,false);
   c.restore();
   ui.display(c,style[0],65,-19,48,white);
-  ui.label(c,board.coord(fx.cell)+'  ·  '+detail,65,30,25,style[2]);
+  var caption=id==='radar' ? fx.area.w+' × '+fx.area.h+' 格  ·  扫描完成' :
+    board.coord(fx.cell)+'  ·  '+detail;
+  ui.label(c,caption,65,30,25,style[2]);
   art.spark(c,212,-24,10+6*Math.sin(t*tau),gold);
   c.restore();
 }
@@ -108,6 +111,11 @@ function render(v,s) {
   if (!fx || s.modal) return;
   var c=v.c,l=s.layout,b=l.board, id=fx.id, style=styles[id];
   var t=clamp(fx.age/cards.duration), n=b.row || b.cell;
+  // 雷达只在整片选区上扫过，不能让飞行徽章落在某个棋格。
+  if (id==='radar') {
+    ribbon(v,s,fx,t,style,fx.area.y+fx.area.h/2<5);
+    return;
+  }
   var p=table.center(b,fx.cell), r=l[id], from={x:r.x+r.w/2,y:r.y+r.h/2};
   if (id==='shield') {
     p={x:l.own.x+l.own.cell*(fx.cell.x+.5),y:l.own.y+l.own.cell*(fx.cell.y+.5)};

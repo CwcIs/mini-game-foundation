@@ -22,7 +22,7 @@ function loadArt(g,key) {
     if (!image) return;
     image.onload = function () { g.illustrations[key] = image; };
     image.onerror = function () { g.logger.warn('首页插画载入失败',key); };
-    image.src = 'assets/' + key + (key==='cabin' ? '.jpg' : '.png');
+    image.src = 'assets/' + key + (key==='cabin' || key==='radar' ? '.jpg' : '.png');
   } catch (err) {
     g.logger.warn('使用简版首页',err.message);
   }
@@ -59,6 +59,7 @@ function enter(g) {
     loadArt(g,'panorama');
     loadArt(g,'title');
     loadArt(g,'cards');
+    loadArt(g,'radar');
     loadArt(g,'fleet');
     loadArt(g,'cabin');
     loadArt(g,'duel');

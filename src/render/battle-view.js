@@ -1,6 +1,6 @@
 'use strict';
 
-/* 航空档案桌：主棋盘、机群与四张道具牌共用设计坐标。 */
+/* 航空档案桌：主棋盘、机群与道具牌共用设计坐标。 */
 var draw = require('./draw');
 var ui = require('./ui');
 var art = require('./icons');
@@ -8,6 +8,7 @@ var board = require('./board');
 var cards = require('../scenes/cards');
 var table=require('./table');
 var stamps = require('./card-view');
+var radar = require('./radar');
 var label = ui.label, fill = draw.fillRoundRect, edge=draw.strokeRoundRect;
 var ink='#103D41', red='#B63727', gold='#EBC17D', paper='#FFF3D9';
 var outcome={ hit:'击中', miss:'未中', destroy:'击落' };
@@ -25,11 +26,12 @@ function layout(g) {
   l.board={x:375-size/2,y:186,cell:size/10,row:70,h:700};
   var width=Math.min(side-92,292);
   l.own={x:375-dist-width/2,y:850,cell:width/10,paper:true};
-  var cw=Math.min(198,(size+14)/4);
-  for (var i=0;i<4;i++) {
-    var dx=i-1.5;
-    l[cards.list[i].id]=ui.rect(375+dx*(cw+14)-cw/2,1004+dx*dx*11,cw,243);
+  var count=cards.list.length, cw=Math.min(194,(size+100)/count);
+  for (var i=0;i<count;i++) {
+    var dx=i-(count-1)/2;
+    l[cards.list[i].id]=ui.rect(375+dx*(cw+14)-cw/2,1008+dx*dx*8,cw,cw*1.24);
   }
+  radar.layout(l);
   l.chest=chest.layout();
   l.pause=ui.rect(395-span/2,top,110,110);
   l.back=ui.rect(285-dist,top,176,70);
@@ -40,6 +42,11 @@ function layout(g) {
 
 function footer(c,s,y,review) {
   var card=s.hand.drag || s.hand.selected;
+  var region=s.hand.preview || s.hand.region;
+  if (!review && card && card.id==='radar' && region) {
+    label(c,region.w+' × '+region.h+' 格  ·  拖动重选，确认后仍可开火',375,y,29,'#FFDA91');
+    return;
+  }
   var text=review ? '机头  ●     机身  ▰     未中  ·     击中  ✦     击落  ×' :
     card && (s.hand.drag || !s.noticeTtl) ? card.hint :
     s.noticeTtl>0 ? s.notice : '';
@@ -57,6 +64,16 @@ function overlays(v,s,b,aim,guard) {
     fill(c,x-n/2+2,y-n/2+2,n-4,n-4,6,'#285B87');
     label(c,intel.type,x,y,Math.floor(n*.39),paper);
   }
+  var card=h.drag || h.selected;
+  if (card && card.id==='radar') {
+    var region=h.preview || h.region;
+    if (region) radar.outline(c,b,region);
+    return;
+  }
+  if (!card && h.report) {
+    radar.outline(c,b,h.report.region,h.report,h.fx);
+    if (!aim) return;
+  }
   if (!aim) {
     if (!guard && s.lastPlayer && !s.lastPlayer.cross && s.lastPlayer.ttl>0) {
       var last=table.center(b,s.lastPlayer);
@@ -66,7 +83,6 @@ function overlays(v,s,b,aim,guard) {
   }
   var target=guard ? s.match.player : s.match.enemy;
   var used=target.shots[aim.y*10+aim.x];
-  var card=h.drag || h.selected;
   if (card) {
     var at=table.center(b,aim),cx=at.x,cy=at.y;
     var tone=guard ? '#07635C' : card.id==='scan' ? '#1B5884' : card.id==='skip' ? '#713B66' : red;
@@ -139,6 +155,14 @@ function fleet(v,s,l,review) {
   var last=s.lastPlayer, center=b.x+w/2, right=375+l.distance;
   label(c,shield || '我方布阵',center,l.line,30,shield ? gold : '#C1D8CE');
   var selected=s.hand.drag || s.hand.selected;
+  if (!review && selected && selected.id==='radar') {
+    radar.panel(v,l,s.hand.preview || s.hand.region);
+    return;
+  }
+  if (!review && !selected && s.hand.report) {
+    radar.panel(v,l,s.hand.report.region,s.hand.report);
+    return;
+  }
   if (selected && !review) {
     stamps.emblem(c,selected.id,right,874,.95,ink);
     ui.display(c,selected.name,right,965,39,gold);
@@ -185,7 +209,7 @@ function render(s) {
       duel.header(v,s,l,review,guard,track);
     }
     if (s.hand.peek) stamps.inspect(v,s);
-    if (s.hand.drag && !s.aim) {
+    if (s.hand.drag && !s.aim && !s.hand.preview) {
       var pointer=v.input.primary;
       var xx=Math.min(v.bounds.x+v.bounds.w-79,Math.max(v.bounds.x+79,pointer.x));
       var yy=pointer.y-85;

@@ -326,6 +326,32 @@ await test('开火判定：击中 / 机头击落 / 重复点无效', () => {
   assert.equal(miss.state, 'miss');
 });
 
+await test('雷达遍历全部合法矩形，结果只取决于选区是否与存活飞机相交', () => {
+  const model = require('../src/scenes/airplane-model.js');
+  const cards = require('../src/scenes/cards.js');
+  const b = model.createBoard(model.createRng(42));
+  const wreck = b.planes[0].nose;
+  const hit = b.planes[1].cells[1];
+  model.fire(b, wreck % 10, Math.floor(wreck / 10));
+  model.fire(b, hit % 10, Math.floor(hit / 10));
+  const live = b.planes.filter(p => p.alive).flatMap(p => p.cells);
+  const before = structuredClone(b);
+  for (let w = 1; w <= 4; w++) for (let h = 1; h <= 4; h++) {
+    for (let y = 0; y <= 10-h; y++) for (let x = 0; x <= 10-w; x++) {
+      const region = { x, y, w, h };
+      const near = { x, y }, far = { x:x+w-1, y:y+h-1 };
+      assert.deepEqual(cards.radarRegion(near,far), region);
+      assert.deepEqual(cards.radarRegion(far,near), region);
+      const expected = live.some(i => i%10 >= x && i%10 < x+w && i >= y*10 && i < (y+h)*10);
+      assert.equal(cards.detect(b,region), expected);
+    }
+  }
+  for (const invalid of [{x:-1}, {x:9}, {y:8}, {w:0}, {h:1.5}, {w:5}, {h:5}]) {
+    assert.equal(cards.detect(b,{x:0,y:0,w:4,h:4,...invalid}), null);
+  }
+  assert.deepEqual(b,before);
+});
+
 await test('AI 只点未打过的格，命中后优先补刀四邻', () => {
   const model = require('../src/scenes/airplane-model.js');
   const b = model.createBoard(model.createRng(9));

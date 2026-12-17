@@ -17,6 +17,7 @@ function layout(g) {
   state.layout = view.layout(g);
   state.aim = null;
   state.hand.drag = null;
+  state.hand.preview = null;
   state.hand.peek = null;
   state.hand.held = 0;
   dialogs.layout(g,state.layout);
@@ -77,6 +78,8 @@ function selectCard(g,p) {
     if (!ui.clicked(state.layout[card.id],p)) continue;
     state.noticeTtl=0;
     state.aim=null;
+    hand.region=null;
+    hand.report=null;
     if (!hand.counts[card.id]) {
       hand.selected=null;
       notice(card.name+'已用完',850);
@@ -103,11 +106,49 @@ function draggedCard(pointer) {
 
 function consume(g,id,p,area) {
   state.hand.fx={id:id,cell:p,area:area,age:0};
-  g.audio.cue(id);
-  if (id==='shield' || id==='scan') controls.vibrate(g,'light');
+  g.audio.cue(id==='radar' ? 'scan' : id);
+  if (id==='shield' || id==='scan' || id==='radar') controls.vibrate(g,'light');
   state.hand.counts[id]--;
   state.hand.selected=null;
   state.aim=null;
+  g.input.reset();
+}
+
+function selection(box,p,fromCard) {
+  var end=table.pick(box,p.x,p.y);
+  var start=fromCard ? end : table.pick(box,p.startX,p.startY);
+  return start && end ? cards.radarRegion(start,end) : null;
+}
+
+// 预览、重选和微调都只使用公开坐标。确认按钮是唯一读取敌方布局的入口。
+function useRadar(g,p) {
+  var h=state.hand, l=state.layout, r=h.region;
+  if (ui.clicked(l.radarCancel,p)) {
+    h.selected=null;
+    h.region=null;
+  } else if (ui.clicked(l.radarConfirm,p)) {
+    var found=cards.detect(state.match.enemy,r);
+    if (found===null) return;
+    h.report={region:r,found:found};
+    h.region=null;
+    notice((found ? '发现敌机' : '未发现敌机')+'  ·  可继续开火',2600);
+    consume(g,'radar',null,r);
+    return;
+  } else {
+    var region=selection(l.board,p,false);
+    if (region) h.region=region;
+    else {
+      if (!r) return;
+      var step=l.radarSteps.find(function (button) { return ui.clicked(button.box,p); });
+      if (!step) return;
+      var size=r[step.axis]+step.delta;
+      if (size<1 || size>cards.radarLimit) return;
+      r[step.axis]=size;
+      r.x=Math.min(r.x,model.SIZE-r.w);
+      r.y=Math.min(r.y,model.SIZE-r.h);
+    }
+  }
+  g.audio.cue('tap');
   g.input.reset();
 }
 
@@ -125,6 +166,7 @@ function playCell(g,p) {
     notice(board.coord(p)+' '+invalid,950);
     return;
   }
+  hand.report=null;
   if (id==='shield' || id==='scan') {
     if (id==='shield') {
       own.shields.push(i);
@@ -210,6 +252,7 @@ function update(dt,g) {
   var hand=state.hand;
   var reading=hand.peek;
   hand.drag=null;
+  hand.preview=null;
   hand.peek=null;
   if (!g.input.primary.down) hand.held=0;
   if (state.modal) {
@@ -259,6 +302,11 @@ function update(dt,g) {
     hand.supply.age+=dt;
     if (hand.supply.age>=1250 || p || g.input.primary.down) hand.supply=null;
   }
+  updatePlayer(dt,g,p,reading);
+}
+
+function updatePlayer(dt,g,p,reading) {
+  var hand=state.hand;
   if (reading && ui.clicked(state.layout[reading.id],p)) return;
   if (selectCard(g,p)) return;
   var box = state.layout.board;
@@ -271,15 +319,30 @@ function update(dt,g) {
     hand.held=0;
     if (held) hand.drag=held;
   }
-  state.aim=state.hand.drag ? table.pick(box,pointer.x,pointer.y) : target(box,pointer);
+  var card=hand.drag || hand.selected;
+  if (card && card.id==='radar') {
+    state.aim=null;
+    if (g.input.primary.down) hand.preview=selection(box,pointer,hand.drag);
+  } else state.aim=hand.drag ? table.pick(box,pointer.x,pointer.y) : target(box,pointer);
   var dragged=draggedCard(p);
   if (dragged) {
     var drop=table.pick(box,p.x,p.y);
     if (drop) {
-      state.hand.selected=dragged;
+      hand.selected=dragged;
+      hand.region=null;
+      hand.report=null;
       state.noticeTtl=0;
-      playCell(g,drop);
+      if (dragged.id==='radar') {
+        hand.region=cards.radarRegion(drop,drop);
+        g.audio.cue('tap');
+        g.input.reset();
+      } else playCell(g,drop);
     }
+    return;
+  }
+  if (hand.selected && hand.selected.id==='radar') {
+    // 拖动时忽略另一根手指的确认，避免按旧选区扣牌。SPEC-R7.4
+    if (p && !g.input.primary.down) useRadar(g,p);
     return;
   }
   var cell = target(box,p);

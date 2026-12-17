@@ -138,8 +138,9 @@ platform.createImage = () => ({
     }
     const data = fs.readFileSync(path.join(ROOT, src));
     this._src = src;
-    this.width = src.endsWith('.jpg') ? 1440 : data.readUInt32BE(16);
-    this.height = src.endsWith('.jpg') ? 810 : data.readUInt32BE(20);
+    const jpg = { 'assets/cabin.jpg': [1440,810], 'assets/radar.jpg': [384,256] }[src];
+    this.width = jpg ? jpg[0] : data.readUInt32BE(16);
+    this.height = jpg ? jpg[1] : data.readUInt32BE(20);
     if (this.onload) this.onload();
   },
   get src() { return this._src; }
