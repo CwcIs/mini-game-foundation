@@ -5,11 +5,21 @@
  * 与 wx/tt 保持完全相同的契约，任何一端新增方法必须在此补齐或显式降级。SPEC-R4.5
  */
 
-var FALLBACK_INSET_TOP = 0;
+var tryCall = require('./safe').tryCall;
+var safeProbe;
+function safeInsets() {
+  if (!safeProbe) {
+    safeProbe=document.createElement('div');
+    safeProbe.style.cssText='position:fixed;visibility:hidden;pointer-events:none;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)';
+    document.body.appendChild(safeProbe);
+  }
+  var style=window.getComputedStyle(safeProbe);
+  return {top:parseFloat(style.paddingTop)||0,left:parseFloat(style.paddingLeft)||0,
+    right:parseFloat(style.paddingRight)||0,bottom:parseFloat(style.paddingBottom)||0};
+}
 
 function create() {
   var canvasEl = null;
-  var touchHandler = null;
 
   var capabilities = {
     canvas: true,
@@ -45,7 +55,7 @@ function create() {
     canvasEl.style.height = '100%';
     canvasEl.style.touchAction = 'none';
     document.body.style.margin = '0';
-    document.body.style.background = '#0b1220';
+    document.body.style.background = '#082D31';
     document.body.appendChild(canvasEl);
     return canvasEl;
   }
@@ -61,8 +71,8 @@ function create() {
       width: width,
       height: height,
       dpr: window.devicePixelRatio || 1,
-      insets: { top: FALLBACK_INSET_TOP, bottom: 0, left: 0, right: 0 },
-      statusBarHeight: FALLBACK_INSET_TOP,
+      insets: safeInsets(),
+      statusBarHeight: 0,
       menu: null,
       platform: 'h5',
       system: navigator.userAgent || '',
@@ -72,45 +82,34 @@ function create() {
   }
 
   /* 统一指针/触摸为共享的事件结构 SPEC-R7.1 */
-  function toEvent(e) {
+  function toEvent(e, type) {
     var point = { id: typeof e.pointerId === 'number' ? e.pointerId : 0, x: e.clientX, y: e.clientY };
-    return { type: 'x', changed: [point], all: [point] };
+    return { type: type, changed: [point], all: [point], mouse: e.pointerType === 'mouse' };
   }
 
   function onTouch(handler) {
-    touchHandler = handler;
     var el = ensureCanvas();
-    var down = function (e) {
-      e.preventDefault();
-      var ev = toEvent(e);
-      ev.type = 'start';
-      handler(ev);
+    var events = {
+      pointerdown: function (e) {
+        if (e.button !== 0) return;
+        e.preventDefault();
+        /* 拖出画布也能收到抬起。缺少指针捕获时，离开画布即取消。SPEC-R7.4 */
+        if (typeof el.setPointerCapture === 'function') {
+          tryCall(function () { el.setPointerCapture(e.pointerId); }, 'setPointerCapture');
+        }
+        handler(toEvent(e, 'start'));
+      },
+      pointermove: function (e) { handler(toEvent(e, 'move')); },
+      pointerup: function (e) { handler(toEvent(e, e.button === 0 ? 'end' : 'cancel')); },
+      pointercancel: function (e) { handler(toEvent(e, 'cancel')); },
+      lostpointercapture: function (e) { handler(toEvent(e, 'cancel')); },
+      pointerleave: function (e) { handler(toEvent(e, 'leave')); },
+      contextmenu: function (e) { e.preventDefault(); }
     };
-    var move = function (e) {
-      if (!handler) return;
-      var ev = toEvent(e);
-      ev.type = 'move';
-      handler(ev);
-    };
-    var up = function (e) {
-      if (!handler) return;
-      var ev = toEvent(e);
-      ev.type = 'end';
-      handler(ev);
-    };
-    var cancel = function () {
-      if (!handler) return;
-      handler({ type: 'cancel', changed: [], all: [] });
-    };
-    el.addEventListener('pointerdown', down);
-    el.addEventListener('pointermove', move);
-    el.addEventListener('pointerup', up);
-    el.addEventListener('pointercancel', cancel);
+    var names = Object.keys(events);
+    names.forEach(function (name) { el.addEventListener(name, events[name]); });
     return function () {
-      el.removeEventListener('pointerdown', down);
-      el.removeEventListener('pointermove', move);
-      el.removeEventListener('pointerup', up);
-      el.removeEventListener('pointercancel', cancel);
+      names.forEach(function (name) { el.removeEventListener(name, events[name]); });
     };
   }
 
@@ -269,6 +268,7 @@ function create() {
     now: now,
     canvas: canvas,
     createCanvas: function () { return document.createElement('canvas'); },
+    coverImages: typeof __coverImages==='undefined' ? null : __coverImages,
     createImage: function () { return new Image(); },
     screen: screen,
     onTouch: onTouch,

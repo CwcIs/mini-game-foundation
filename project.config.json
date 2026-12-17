@@ -1,8 +1,8 @@
 {
   "appid": "",
   "compileType": "game",
-  "projectname": "mini-game",
-  "description": "小游戏基础工程（微信）",
+  "projectname": "起飞吧！机长",
+  "description": "起飞吧！机长 · 飞机棋（微信）",
   "setting": {
     "urlCheck": true,
     "es6": true,

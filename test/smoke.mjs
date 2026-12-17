@@ -4,6 +4,7 @@
  * 不属于发布产物，但每次改动都必须跑过（SPEC 第 16 章 DoD）。
  */
 
+import table from '../src/render/table.js';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 
@@ -34,7 +35,7 @@ async function test(name, fn) {
 }
 
 function makeGame(overrides) {
-  const platform = createMock(overrides || {});
+  const platform = createMock({screen:{width:1186,height:667,dpr:2},...overrides});
   const ctx = main.boot({ platform, autoStart: false, logLevel: 'error' });
   return Object.assign({ platform }, ctx);
 }
@@ -55,21 +56,23 @@ async function flush() {
 
 console.log('\n冒烟测试（内存平台）\n' + '='.repeat(60));
 
-await test('启动后进入占位场景，画布尺寸按 dpr 放大', () => {
+await test('启动后进入首页，画布尺寸按 dpr 放大', () => {
   const game = makeGame();
   assert.equal(game.app.currentName, 'boot');
   frames(game.app, game.platform, 2);
-  assert.equal(game.app.currentName, 'placeholder');
+  assert.equal(game.app.currentName, 'home');
   const vp = game.g.viewport;
   assert.equal(vp.scale, 0.5);
-  assert.equal(game.app.canvas.width, 750);
+  assert.equal(game.app.canvas.width, 2372);
   assert.equal(game.app.canvas.height, 1334);
   assert.ok(game.platform.__ctx.__calls.includes('fillRect'), '应发生实际绘制');
 });
 
-await test('点击圆心得分并落盘最佳分', () => {
+await test('点击圆心得分并落盘最佳分（占位自检场景）', () => {
   const game = makeGame();
   frames(game.app, game.platform, 2);
+  game.app.setScene('placeholder');
+  frames(game.app, game.platform, 1);
   const scene = game.app.current;
   const debug = scene.debug(game.g);
   const center = game.g.viewport.toScreen(debug.layout.circle.cx, debug.layout.circle.cy);
@@ -80,12 +83,14 @@ await test('点击圆心得分并落盘最佳分', () => {
   assert.equal(game.platform.__store.get('mg:save') !== undefined, true);
   const saved = JSON.parse(JSON.stringify(game.platform.__store.get('mg:save')));
   assert.equal(saved.data.bestScore, 1);
-  assert.equal(saved.v, 1);
+  assert.equal(saved.v, 2);
 });
 
 await test('位移超过阈值的触摸不算点击（SPEC-R7.3）', () => {
   const game = makeGame();
   frames(game.app, game.platform, 2);
+  game.app.setScene('placeholder');
+  frames(game.app, game.platform, 1);
   const center = game.g.viewport.toScreen(375, 554);
   game.platform.__touch('start', center.x, center.y);
   game.platform.__touch('move', center.x + 40, center.y + 40);
@@ -97,6 +102,8 @@ await test('位移超过阈值的触摸不算点击（SPEC-R7.3）', () => {
 await test('广告位未配置时降级：不阻断玩法且给出原因', async () => {
   const game = makeGame();
   frames(game.app, game.platform, 2);
+  game.app.setScene('placeholder');
+  frames(game.app, game.platform, 1);
   const debug = game.app.current.debug(game.g);
   const btn = debug.layout.adBtn;
   const point = game.g.viewport.toScreen(btn.x + btn.w / 2, btn.y + btn.h / 2);
@@ -112,6 +119,8 @@ await test('广告位未配置时降级：不阻断玩法且给出原因', async
 await test('分享按钮触发平台分享，且不发奖（SPEC-R11.2）', () => {
   const game = makeGame();
   frames(game.app, game.platform, 2);
+  game.app.setScene('placeholder');
+  frames(game.app, game.platform, 1);
   const btn = game.app.current.debug(game.g).layout.shareBtn;
   const point = game.g.viewport.toScreen(btn.x + btn.w / 2, btn.y + btn.h / 2);
   const before = game.app.current.debug(game.g).state.score;
@@ -254,6 +263,212 @@ await test('存档 recordScore 只在刷新最佳分时返回 best', () => {
   assert.equal(save.recordScore(5).best, true);
   assert.equal(save.recordScore(3).best, false);
   assert.equal(save.data.playCount, 2);
+});
+
+await test('存档 v1 迁移到 v2：补对局统计字段（SPEC-R8.3）', () => {
+  const platform = createMock();
+  const logger = new Logger(platform, { level: 'error' });
+  const storage = new Storage(platform, logger);
+  storage.write('save', {
+    v: 1,
+    data: { bestScore: 7, playCount: 5, totalScore: 12, rewardCount: 1, tutorialDone: true, createdAt: 1 }
+  });
+  const Save = require('../src/services/save.js');
+  const save = new Save({ storage, logger });
+  save.load();
+  assert.equal(save.data.games, 5);
+  assert.equal(save.data.wins, 0);
+  assert.equal(save.data.bestTimeMs, 0);
+  const raw = JSON.parse(JSON.stringify(platform.__store.get('mg:save')));
+  assert.equal(raw.v, 2);
+});
+
+await test('飞机棋布阵：3 架 × 10 格、不重叠、不出界（200 个种子）', () => {
+  const model = require('../src/scenes/airplane-model.js');
+  for (let seed = 1; seed <= 200; seed++) {
+    const b = model.createBoard(model.createRng(seed));
+    assert.equal(b.planes.length, 3, '种子 ' + seed + ' 未摆满 3 架');
+    const used = new Set();
+    for (const plane of b.planes) {
+      assert.equal(plane.cells.length, 10);
+      for (const cell of plane.cells) {
+        assert.ok(cell >= 0 && cell < 100);
+        assert.equal(used.has(cell), false, '种子 ' + seed + ' 格子重叠');
+        used.add(cell);
+        assert.ok(b.grid[cell] > 0);
+      }
+      assert.equal(b.nose[plane.nose], 1);
+    }
+    assert.equal(used.size, 30);
+  }
+});
+
+await test('开火判定：击中 / 机头击落 / 重复点无效', () => {
+  const model = require('../src/scenes/airplane-model.js');
+  const b = model.createBoard(model.createRng(42));
+  const plane = b.planes[0];
+  const body = plane.cells.find((cell) => cell !== plane.nose);
+  const bodyHit = model.fire(b, body % 10, Math.floor(body / 10));
+  assert.equal(bodyHit.state, 'hit');
+  assert.equal(b.destroyed, 0);
+
+  const noseHit = model.fire(b, plane.nose % 10, Math.floor(plane.nose / 10));
+  assert.equal(noseHit.state, 'destroy');
+  assert.equal(b.destroyed, 1);
+  assert.equal(b.planes[0].alive, false);
+  for (const cell of plane.cells) assert.equal(b.shots[cell], 3);
+
+  const again = model.fire(b, plane.nose % 10, Math.floor(plane.nose / 10));
+  assert.equal(again.ok, false);
+
+  const empty = b.grid.findIndex((v) => v === 0);
+  const miss = model.fire(b, empty % 10, Math.floor(empty / 10));
+  assert.equal(miss.state, 'miss');
+});
+
+await test('雷达遍历全部合法矩形，结果只取决于选区是否与存活飞机相交', () => {
+  const model = require('../src/scenes/airplane-model.js');
+  const cards = require('../src/scenes/cards.js');
+  const b = model.createBoard(model.createRng(42));
+  const wreck = b.planes[0].nose;
+  const hit = b.planes[1].cells[1];
+  model.fire(b, wreck % 10, Math.floor(wreck / 10));
+  model.fire(b, hit % 10, Math.floor(hit / 10));
+  const live = b.planes.filter(p => p.alive).flatMap(p => p.cells);
+  const before = structuredClone(b);
+  for (let w = 1; w <= 4; w++) for (let h = 1; h <= 4; h++) {
+    for (let y = 0; y <= 10-h; y++) for (let x = 0; x <= 10-w; x++) {
+      const region = { x, y, w, h };
+      const near = { x, y }, far = { x:x+w-1, y:y+h-1 };
+      assert.deepEqual(cards.radarRegion(near,far), region);
+      assert.deepEqual(cards.radarRegion(far,near), region);
+      const expected = live.some(i => i%10 >= x && i%10 < x+w && i >= y*10 && i < (y+h)*10);
+      assert.equal(cards.detect(b,region), expected);
+    }
+  }
+  for (const invalid of [{x:-1}, {x:9}, {y:8}, {w:0}, {h:1.5}, {w:5}, {h:5}]) {
+    assert.equal(cards.detect(b,{x:0,y:0,w:4,h:4,...invalid}), null);
+  }
+  assert.deepEqual(b,before);
+});
+
+await test('AI 只点未打过的格，命中后优先补刀四邻', () => {
+  const model = require('../src/scenes/airplane-model.js');
+  const b = model.createBoard(model.createRng(9));
+  const plane = b.planes[0];
+  const body = plane.cells.find((cell) => cell !== plane.nose);
+  model.fire(b, body % 10, Math.floor(body / 10));
+  const pick = model.aiPick(b, model.createRng(3));
+  assert.equal(b.shots[pick], 0);
+  const bx = body % 10;
+  const by = Math.floor(body / 10);
+  const px = pick % 10;
+  const py = Math.floor(pick / 10);
+  assert.equal(Math.abs(px - bx) + Math.abs(py - by), 1, '应优先点命中格四邻');
+});
+
+await test('击落 3 架即结束（模型层）', () => {
+  const model = require('../src/scenes/airplane-model.js');
+  const match = model.createMatch(7);
+  for (const plane of match.enemy.planes) {
+    model.fire(match.enemy, plane.nose % 10, Math.floor(plane.nose / 10));
+  }
+  assert.equal(match.enemy.destroyed, 3);
+  assert.equal(match.enemy.planes.every((plane) => !plane.alive), true);
+});
+
+await test('首页 → 对局 → 点机头击落 → AI 回手', () => {
+  const game = makeGame();
+  frames(game.app, game.platform, 2);
+  assert.equal(game.app.currentName, 'home');
+
+  const start = game.app.current.debug(game.g).layout.start;
+  const begin = game.g.viewport.toScreen(start.x + start.w / 2, start.y + start.h / 2);
+  game.platform.__touch('start', begin.x, begin.y);
+  game.platform.__touch('end', begin.x, begin.y);
+  frames(game.app, game.platform, 1);
+  assert.equal(game.app.currentName, 'battle');
+
+  const scene = game.app.current;
+  const dbg = scene.debug(game.g);
+  const nose = dbg.state.match.enemy.planes[0].nose;
+  const box = dbg.layout.board;
+  const center = table.center(box,{x:nose%10,y:Math.floor(nose/10)});
+  const point = game.g.viewport.toScreen(center.x,center.y);
+  game.platform.__touch('start', point.x, point.y);
+  game.platform.__touch('end', point.x, point.y);
+  frames(game.app, game.platform, 1);
+
+  const afterShot = scene.debug(game.g).state;
+  assert.equal(afterShot.match.enemy.destroyed, 1);
+  assert.equal(afterShot.phase, 'ai');
+
+  frames(game.app, game.platform, Math.ceil(afterShot.aiDuration/16.7)+2, 16.7);
+  const afterAi = scene.debug(game.g).state;
+  const shots = afterAi.match.player.shots.reduce((sum, v) => sum + v, 0);
+  assert.ok(shots >= 1, 'AI 应在我方棋盘落子');
+  assert.equal(afterAi.phase, 'player');
+});
+
+await test('首页玩法说明浮层：打开、关闭、不误入对局', () => {
+  const game = makeGame();
+  frames(game.app, game.platform, 2);
+  const home = game.app.current;
+  const rules = home.debug(game.g).layout.rules;
+  let point = game.g.viewport.toScreen(rules.x + rules.w / 2, rules.y + rules.h / 2);
+  game.platform.__touch('start', point.x, point.y);
+  game.platform.__touch('end', point.x, point.y);
+  frames(game.app, game.platform, 1);
+  assert.equal(game.app.currentName, 'home');
+  assert.equal(home.debug(game.g).state.rulesOpen, true);
+
+  const close = home.debug(game.g).layout.close;
+  point = game.g.viewport.toScreen(close.x + close.w / 2, close.y + close.h / 2);
+  game.platform.__touch('start', point.x, point.y);
+  game.platform.__touch('end', point.x, point.y);
+  frames(game.app, game.platform, 1);
+  assert.equal(home.debug(game.g).state.rulesOpen, false);
+});
+
+await test('打满 3 架进入结算，再来一局重开', () => {
+  const game = makeGame();
+  frames(game.app, game.platform, 2);
+  const start = game.app.current.debug(game.g).layout.start;
+  let point = game.g.viewport.toScreen(start.x + start.w / 2, start.y + start.h / 2);
+  game.platform.__touch('start', point.x, point.y);
+  game.platform.__touch('end', point.x, point.y);
+  frames(game.app, game.platform, 1);
+
+  const scene = game.app.current;
+  for (let round = 0; round < 3; round++) {
+    const state = scene.debug(game.g).state;
+    const alive = state.match.enemy.planes.find((plane) => plane.alive);
+    const box = scene.debug(game.g).layout.board;
+    const center = table.center(box,{x:alive.nose%10,y:Math.floor(alive.nose/10)});
+    point = game.g.viewport.toScreen(center.x,center.y);
+    game.platform.__touch('start', point.x, point.y);
+    game.platform.__touch('end', point.x, point.y);
+    frames(game.app, game.platform, 1);
+    frames(game.app, game.platform, Math.ceil(state.aiDuration/16)+2);
+  }
+
+  const over = scene.debug(game.g).state;
+  assert.equal(over.over, true);
+  assert.equal(over.win, true);
+  frames(game.app, game.platform, 50);
+
+  const restart = scene.debug(game.g).layout.restart;
+  point = game.g.viewport.toScreen(restart.x + restart.w / 2, restart.y + restart.h / 2);
+  game.platform.__touch('start', point.x, point.y);
+  game.platform.__touch('end', point.x, point.y);
+  frames(game.app, game.platform, 1);
+
+  const fresh = game.app.current.debug(game.g).state;
+  assert.equal(fresh.over, false);
+  assert.equal(fresh.match.enemy.destroyed, 0);
+  const saved = JSON.parse(JSON.stringify(game.platform.__store.get('mg:save')));
+  assert.equal(saved.data.games, 1);
+  assert.equal(saved.data.wins, 1);
 });
 
 console.log('='.repeat(60));

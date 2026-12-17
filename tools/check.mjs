@@ -10,6 +10,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { renderConfigData } from './config-data.mjs';
+
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const results = [];
 
@@ -165,6 +167,12 @@ for (const file of sourceFiles) {
         continue;
       }
       const base = path.dirname(file);
+      const target = path.resolve(base, spec);
+      /* 小程序/小游戏运行时不做目录 index 解析，require('./x') 会直接报 module not defined */
+      if (fs.existsSync(target) && fs.statSync(target).isDirectory()) {
+        badRequires.push(`${where} 目录 import（小游戏不支持）：${spec}`);
+        continue;
+      }
       const candidates = [spec, spec + '.js', spec + '.json', path.join(spec, 'index.js')];
       if (!candidates.some((candidate) => fs.existsSync(path.resolve(base, candidate)))) {
         badRequires.push(`${where} 依赖不存在：${spec}`);
@@ -211,6 +219,18 @@ check('R8.3', /SCHEMA_VERSION\s*=/.test(saveText) && /MIGRATIONS/.test(saveText)
 
 const adsJson = readJson(path.join(ROOT, 'config/ads.json'));
 check('R10.1', adsJson.wx && adsJson.tt, '广告位配置两端齐备（可为空表示未开通）');
+
+/* 配置渲染产物必须与 config/*.json 同步，否则运行时读到旧配置 */
+let configFresh = false;
+try {
+  const generated = fs.readFileSync(path.join(ROOT, 'src/config-data.js'), 'utf8').replace(/\r\n/g, '\n').trim();
+  configFresh = generated === renderConfigData(ROOT).replace(/\r\n/g, '\n').trim();
+} catch (err) {
+  configFresh = false;
+}
+check('R2.4', configFresh, configFresh
+  ? 'src/config-data.js 与 config/*.json 同步'
+  : 'src/config-data.js 缺失或过期，请运行 node tools/build.mjs');
 
 const pkg = readJson(path.join(ROOT, 'package.json'));
 const depCount = Object.keys(pkg.dependencies || {}).length;

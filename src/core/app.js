@@ -65,10 +65,19 @@ App.prototype.init = function (initialScene) {
   return this;
 };
 
+/* 启动和恢复共用一条循环，逐步更新场景，追赶完成后只绘制一次。SPEC-R6.2 */
+App.prototype._startLoop = function () {
+  var self = this;
+  this.loop.start(function (dt) {
+    self._update(dt);
+  }, function () {
+    if (self.current && !self.paused) self.render();
+  });
+};
+
 App.prototype.start = function (initialScene) {
   this.init(initialScene);
-  var self = this;
-  this.loop.start(function (dt) { self.frame(dt); });
+  this._startLoop();
   this.logger.info('启动完成', this.platform.name, this.viewport.describe().scale);
   return this;
 };
@@ -86,6 +95,7 @@ App.prototype.setScene = function (name, params) {
       this.logger.error('场景 exit 异常', name, err && err.message);
     }
   }
+  this.input.reset();
   this.current = next;
   this.currentName = name;
   if (next.enter) {
@@ -98,25 +108,39 @@ App.prototype.setScene = function (name, params) {
   return true;
 };
 
-App.prototype.frame = function (dt) {
+App.prototype._update = function (dt) {
   if (!this.current) return;
   try {
+    if (this.viewport.rotateRequired && this.currentName!=='boot') {
+      this.input.reset();
+      return;
+    }
     if (this.current.update) this.current.update(dt, this.g);
   } catch (err) {
     this.logger.error('场景 update 异常', this.currentName, err && err.message);
   }
+};
+
+/* 快照与测试手动推进一帧时，仍执行一次更新和一次绘制。 */
+App.prototype.frame = function (dt) {
+  if (!this.current) return;
+  this._update(dt);
   this.render();
 };
 
 App.prototype.render = function () {
   var ctx = this.ctx2d;
-  var screenW = this.viewport.screenWidth;
-  var screenH = this.viewport.screenHeight;
-  /* 先清屏（屏幕坐标），再切到设计坐标 SPEC-R5.2 */
+  /* 清屏必须按画布物理像素清：canvas.width = 逻辑宽 × dpr，用逻辑宽清会留下黑边 SPEC-R5.2 */
+  var canvasW = this.canvas ? this.canvas.width : this.viewport.screenWidth * this.viewport.dpr;
+  var canvasH = this.canvas ? this.canvas.height : this.viewport.screenHeight * this.viewport.dpr;
   ctx.setTransform(1, 0, 0, 1, 0, 0);
-  ctx.fillStyle = '#0b1220';
-  ctx.fillRect(0, 0, screenW, screenH);
+  ctx.fillStyle = '#aeeaff';
+  ctx.fillRect(0, 0, canvasW, canvasH);
   this.viewport.apply(ctx);
+  if (this.viewport.rotateRequired && this.orientationScreen) {
+    this.orientationScreen(this.g);
+    return;
+  }
   if (this.current && this.current.render) {
     try {
       this.current.render(this.g);
@@ -129,6 +153,7 @@ App.prototype.render = function () {
 App.prototype.pause = function (reason) {
   if (this.paused) return;
   this.paused = true;
+  this.input.reset();
   this.loop.stop();
   if (this.g && this.g.audio) this.g.audio.pauseAll();
   if (this.current && this.current.pause) this.current.pause(this.g, reason);
@@ -138,16 +163,17 @@ App.prototype.pause = function (reason) {
 App.prototype.resume = function (reason) {
   if (!this.paused) return;
   this.paused = false;
+  this.input.reset();
   this.viewport.update();
   this.viewport.resizeCanvas(this.canvas);
-  this.loop.resync();
-  var self = this;
-  this.loop.start(function (dt) { self.frame(dt); });
+  this._startLoop();
   if (this.current && this.current.resume) this.current.resume(this.g, reason);
+  if (this.current) this.render();
   this.logger.info('回到前台');
 };
 
 App.prototype.handleResize = function () {
+  this.input.reset();
   this.viewport.update();
   this.viewport.resizeCanvas(this.canvas);
   if (this.current && this.current.resize) {
@@ -157,6 +183,8 @@ App.prototype.handleResize = function () {
       this.logger.error('场景 resize 异常', this.currentName, err && err.message);
     }
   }
+  /* 重设画布尺寸会清空画布，直接绘制新布局，无需等到下一次逻辑更新。SPEC-R5.6 */
+  if (this.current && !this.paused) this.render();
 };
 
 App.prototype.destroy = function () {

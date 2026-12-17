@@ -6,16 +6,19 @@
  */
 
 var THEME = {
-  bg: '#0b1220',
-  panel: '#151f33',
-  panelEdge: '#22304d',
-  text: '#e8eefc',
-  sub: '#8ba0c4',
-  accent: '#3ea6ff',
-  accentDeep: '#1f6fd0',
-  ok: '#35d07f',
-  warn: '#ffb020',
-  danger: '#ff5c5c'
+  bg: '#072C33',
+  panel: '#FFF2D5',
+  panelEdge: '#B88542',
+  text: '#103537',
+  sub: '#46605B',
+  accent: '#CE452D',
+  accentDeep: '#A32E23',
+  accentSoft: '#F6D9B7',
+  blue: '#126263',
+  ice: '#D6E3CE',
+  ok: '#09665C',
+  warn: '#FFB427',
+  danger: '#A32E23'
 };
 
 function pathRoundRect(ctx, x, y, w, h, r) {
@@ -46,11 +49,25 @@ function strokeRoundRect(ctx, x, y, w, h, r, stroke, lineWidth) {
   ctx.stroke();
 }
 
+/* 字体只列确定存在的系统字族：-apple-system 这类专有 token 在部分端会被整串判无效 */
+var FONT_STACK = '"PingFang SC", "Microsoft YaHei", "Helvetica Neue", sans-serif';
+
+function fontOf(size, weight) {
+  return (weight || 'normal') + ' ' + (size || 30) + 'px ' + FONT_STACK;
+}
+
+/**
+ * 先设字体再量宽：measureText 用的是当前 ctx.font，量之前必须切到目标字号。
+ */
+function textWidth(ctx, content, size, weight) {
+  ctx.font = fontOf(size, weight);
+  return ctx.measureText(String(content)).width;
+}
+
 function text(ctx, content, x, y, options) {
   var opts = options || {};
   var size = opts.size || 30;
-  var weight = opts.weight || 'normal';
-  ctx.font = weight + ' ' + size + 'px -apple-system, "PingFang SC", "Helvetica Neue", sans-serif';
+  ctx.font = fontOf(size, opts.weight);
   ctx.fillStyle = opts.color || THEME.text;
   ctx.textAlign = opts.align || 'left';
   ctx.textBaseline = opts.baseline || 'middle';
@@ -62,8 +79,7 @@ function badge(ctx, label, x, y, options) {
   var size = opts.size || 22;
   var padX = 18;
   var h = size + 20;
-  ctx.font = 'normal ' + size + 'px -apple-system, "PingFang SC", sans-serif';
-  var width = ctx.measureText(label).width + padX * 2;
+  var width = textWidth(ctx, label, size) + padX * 2;
   fillRoundRect(ctx, x, y, width, h, h / 2, opts.fill || 'rgba(62,166,255,0.14)');
   text(ctx, label, x + width / 2, y + h / 2, { size: size, color: opts.color || THEME.accent, align: 'center' });
   return width;
@@ -71,9 +87,11 @@ function badge(ctx, label, x, y, options) {
 
 module.exports = {
   THEME: THEME,
+  fontOf: fontOf,
   pathRoundRect: pathRoundRect,
   fillRoundRect: fillRoundRect,
   strokeRoundRect: strokeRoundRect,
   text: text,
+  textWidth: textWidth,
   badge: badge
 };

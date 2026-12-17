@@ -1,13 +1,15 @@
 #!/usr/bin/env node
 /**
- * 版面校验快照：用内存平台跑真实场景，把每次绘制指令录成 JSON，
- * 再由 tools/snapshot.py 用 Pillow 重放成 PNG。
+ * 版面快照：用内存平台跑真实场景，把最后一帧的绘制指令录成 JSON，
+ * 再由 tools/snapshot.py 用 Pillow 重放成 PNG（无浏览器也能确认版面）。
  *
- * 目的：在没有浏览器/开发者工具的环境里也能肉眼确认布局（尤其是安全区、字号、按钮位置）。
- *
- *   node tools/snapshot.mjs [输出json路径]
+ *   node tools/snapshot.mjs [输出json] [场景]
+ *   node tools/snapshot.mjs                       # 默认 battle
+ *   node tools/snapshot.mjs dist/home.json home
+ *   场景：home / home-rules / placement / battle / pause / result / review / placeholder
  */
 
+import table from '../src/render/table.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
@@ -16,13 +18,21 @@ import { fileURLToPath } from 'node:url';
 const require = createRequire(import.meta.url);
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const outJson = process.argv[2] || path.join(ROOT, 'dist', 'snapshot-ops.json');
-
-const mockFactory = require('../src/platform/mock.js').create;
-const main = require('../src/main.js');
+const sceneName = process.argv[3] || 'battle';
 
 function createRecorder() {
   const ops = [];
-  let transform = { k: 1, tx: 0, ty: 0 };
+  const stack = [];
+  let tf = { k: 1, b: 0, c: 0, d: 1, tx: 0, ty: 0 };
+  function record(op, data) {
+    ops.push({ op, tf, alpha: ctx.globalAlpha, ...data });
+  }
+  function recordText(text, x, y, stroke) {
+    record('text', {
+      text: String(text), x, y, font: ctx.font, align: ctx.textAlign, baseline: ctx.textBaseline,
+      color: stroke ? ctx.strokeStyle : ctx.fillStyle, width: stroke ? ctx.lineWidth : 0
+    });
+  }
   const ctx = {
     __ops: ops,
     fillStyle: '#000000',
@@ -36,40 +46,57 @@ function createRecorder() {
 
     /* 记录变换矩阵，Python 侧据此把设计坐标映射到像素 SPEC-R5.2 */
     setTransform(a, b, c, d, e, f) {
-      transform = { k: a || 1, tx: e || 0, ty: f || 0 };
+      tf = { k: a, b, c, d, tx: e, ty: f };
     },
-    resetTransform() {
-      transform = { k: 1, tx: 0, ty: 0 };
+    resetTransform() { ctx.setTransform(1, 0, 0, 1, 0, 0); },
+    transform(a, b, c, d, e, f) {
+      ctx.setTransform(
+        tf.k * a + tf.c * b, tf.b * a + tf.d * b,
+        tf.k * c + tf.c * d, tf.b * c + tf.d * d,
+        tf.k * e + tf.c * f + tf.tx, tf.b * e + tf.d * f + tf.ty
+      );
     },
-    save() {},
-    restore() {},
-    translate() {},
-    scale() {},
-    rotate() {},
+    save() {
+      const { fillStyle, strokeStyle, lineWidth, lineCap, font, textAlign, textBaseline, globalAlpha } = ctx;
+      stack.push({ tf, styles: { fillStyle, strokeStyle, lineWidth, lineCap, font, textAlign, textBaseline, globalAlpha } });
+    },
+    restore() {
+      if (!stack.length) return;
+      const saved = stack.pop();
+      tf = saved.tf;
+      Object.assign(ctx, saved.styles);
+    },
+    translate(x, y) { ctx.transform(1, 0, 0, 1, x, y); },
+    scale(x, y) { ctx.transform(x, 0, 0, y, 0, 0); },
+    rotate(a) { ctx.transform(Math.cos(a), Math.sin(a), -Math.sin(a), Math.cos(a), 0, 0); },
 
     beginPath() { ctx.path = []; },
     moveTo(x, y) { ctx.path.push(['M', x, y]); },
     lineTo(x, y) { ctx.path.push(['L', x, y]); },
     closePath() { ctx.path.push(['Z']); },
-    arcTo(x1, y1, x2, y2) { ctx.path.push(['C', x1, y1, x2, y2]); },
-    arc(cx, cy, r) { ctx.path.push(['A', cx, cy, r]); },
+    arcTo(...args) { ctx.path.push(['C', ...args]); },
+    arc(...args) { ctx.path.push(['A', ...args]); },
+    quadraticCurveTo(...args) { ctx.path.push(['Q', ...args]); },
     rect(x, y, w, h) {
       ctx.path.push(['M', x, y], ['L', x + w, y], ['L', x + w, y + h], ['L', x, y + h], ['Z']);
     },
     fill() {
-      ops.push({ op: 'fill', path: ctx.path.slice(), color: ctx.fillStyle, tf: Object.assign({}, transform) });
+      record('fill', { path: ctx.path.slice(), color: ctx.fillStyle });
     },
     stroke() {
-      ops.push({ op: 'stroke', path: ctx.path.slice(), color: ctx.strokeStyle, width: ctx.lineWidth, tf: Object.assign({}, transform) });
+      record('stroke', { path: ctx.path.slice(), color: ctx.strokeStyle, width: ctx.lineWidth, cap: ctx.lineCap });
     },
     fillRect(x, y, w, h) {
-      ops.push({ op: 'rect', x, y, w, h, color: ctx.fillStyle, tf: Object.assign({}, transform) });
+      record('rect', { x, y, w, h, color: ctx.fillStyle });
     },
     clearRect() {},
-    fillText(text, x, y) {
-      ops.push({ op: 'text', text, x, y, color: ctx.fillStyle, font: ctx.font, align: ctx.textAlign, tf: Object.assign({}, transform) });
+    fillText(text, x, y) { recordText(text, x, y, false); },
+    strokeText(text, x, y) { recordText(text, x, y, true); },
+    drawImage(image, ...args) {
+      const crop = args.length === 8 ? args.splice(0, 4) : null;
+      const [x, y, w = image.width, h = image.height] = args;
+      record('image', { src: image.src, crop, x, y, w, h });
     },
-    strokeText() {},
     measureText(text) {
       const match = /([\d.]+)px/.exec(ctx.font || '');
       const size = match ? Number(match[1]) : 16;
@@ -77,21 +104,22 @@ function createRecorder() {
       for (const char of String(text)) width += /[\u4e00-\u9fa5（）·×]/.test(char) ? size : size * 0.56;
       return { width };
     },
-    createLinearGradient() {
-      return { addColorStop() {} };
+    createLinearGradient(x0, y0, x1, y1) {
+      const stops = [];
+      return { x0, y0, x1, y1, stops, addColorStop(at, color) { stops.push([at, color]); } };
     }
   };
   return ctx;
 }
 
-const platform = mockFactory({
+const platform = require('../src/platform/mock.js').create({
   screen: {
-    width: 375,
-    height: 812,
+    width: 812,
+    height: 375,
     dpr: 2,
-    insets: { top: 44, bottom: 34, left: 0, right: 0 },
-    statusBarHeight: 44,
-    menu: { top: 48, left: 281, right: 366, bottom: 80, width: 85, height: 32 },
+    insets: { top: 0, bottom: 21, left: 44, right: 44 },
+    statusBarHeight: 0,
+    menu: { top: 8, left: 716, right: 801, bottom: 40, width: 85, height: 32 },
     platform: 'ios',
     system: 'iOS 17',
     brand: 'iPhone',
@@ -100,40 +128,93 @@ const platform = mockFactory({
 });
 
 const recorder = createRecorder();
+/* 读取项目内 PNG 和机舱背景的尺寸，像素留给 Pillow 解码；同步完成加载以便确定性地取帧。 */
+platform.createImage = () => ({
+  set src(value) {
+    const src = path.posix.normalize(value.replace(/^\//, ''));
+    if (!/^assets\/[\w./-]+\.(png|jpg)$/i.test(src) || !fs.existsSync(path.join(ROOT, src))) {
+      if (this.onerror) this.onerror(new Error('资源不存在 ' + src));
+      return;
+    }
+    const data = fs.readFileSync(path.join(ROOT, src));
+    this._src = src;
+    const jpg = { 'assets/cabin.jpg': [1440,810], 'assets/radar.jpg': [384,256] }[src];
+    this.width = jpg ? jpg[0] : data.readUInt32BE(16);
+    this.height = jpg ? jpg[1] : data.readUInt32BE(20);
+    if (this.onload) this.onload();
+  },
+  get src() { return this._src; }
+});
 const canvas = platform.canvas();
-canvas.width = 750;
-canvas.height = 1624;
+canvas.width = 1624;
+canvas.height = 750;
 canvas.getContext = () => recorder;
 
-const ctx = main.boot({ platform, autoStart: false, logLevel: 'error' });
+const game = require('../src/main.js').boot({ platform, autoStart: false, logLevel: 'error' });
+const app = game.app;
 
-/* 推进到占位场景，并制造一点分数，检查动态文案 */
-for (let i = 0; i < 2; i++) {
-  platform.__advance(16.7);
-  ctx.app.frame(16.7);
+function frames(count) {
+  for (let i = 0; i < count; i++) {
+    recorder.__ops.length = 0;
+    platform.__advance(16.7);
+    app.frame(16.7);
+    const error = game.logger.tail(1)[0];
+    if (error && error.level === 'error') throw new Error(error.msg.join(' '));
+  }
 }
 
-const scene = ctx.app.current;
-const debug = scene.debug(ctx.g);
-const circle = ctx.g.viewport.toScreen(debug.layout.circle.cx, debug.layout.circle.cy);
-for (let i = 0; i < 3; i++) {
-  platform.__touch('start', circle.x, circle.y);
-  platform.__touch('end', circle.x, circle.y);
-  platform.__advance(16.7);
-  ctx.app.frame(16.7);
+function tap(x, y) {
+  const point = game.g.viewport.toScreen(x, y);
+  platform.__touch('start', point.x, point.y);
+  platform.__touch('end', point.x, point.y);
+  frames(1);
+}
+
+function tapButton(box) {
+  tap(box.x + box.w / 2, box.y + box.h / 2);
+  frames(40);
+}
+
+const alias = { 'home-rules': 'home', pause: 'battle', result: 'battle', review: 'battle' };
+const baseScene = alias[sceneName] || sceneName;
+frames(2); // 经过正常启动，结算等场景才能与实际游戏共享首页资源。
+if (!app.setScene(baseScene, { seed: 20261128 })) throw new Error('未知场景 ' + sceneName);
+frames(48);
+
+if (sceneName === 'home-rules') tapButton(app.current.debug(game.g).layout.rules);
+if (sceneName === 'placement') {
+  const { layout } = app.current.debug(game.g);
+  const box = layout.board;
+  const place = (x, y) => tap(box.x + (x + .5) * box.cell, box.y + (y + .5) * box.cell);
+  place(2, 0);
+  place(7, 1);
+  tapButton(layout.rotate);
+  place(7, 7);
+  frames(12);
+}
+if (baseScene === 'battle') {
+  const { state, layout } = app.current.debug(game.g);
+  const box = layout.board;
+  const planes = state.match.enemy.planes;
+  /* 对局展示击落、击中两种反馈，结算则直接打完三架。 */
+  const targets = ['result', 'review'].includes(sceneName) ? planes.map(p => p.nose) : [planes[0].nose, planes[1].cells[2]];
+  for (const i of targets) {
+    const center=table.center(box,{x:i%10,y:Math.floor(i/10)});
+    tap(center.x,center.y);
+    frames(Math.ceil(state.aiDuration/16.7)+2);
+  }
+  if (sceneName === 'pause') tapButton(layout.pause);
+  if (sceneName === 'review') tapButton(layout.review);
+  if (sceneName === 'battle') frames(28);
 }
 
 const ops = recorder.__ops;
-/* 只保留最后一帧的绘制，避免多帧叠加（画面校验只需静态版面） */
-ops.length = 0;
-ctx.app.frame(16.7);
 fs.mkdirSync(path.dirname(outJson), { recursive: true });
 fs.writeFileSync(outJson, JSON.stringify({
-  width: 750,
-  height: 1624,
-  background: '#0b1220',
+  width: 1624,
+  height: 750,
+  background: '#AEEAFF',
   ops
 }, null, 0));
 
-console.log(`[snapshot] 录制 ${ops.length} 条绘制指令 -> ${path.relative(ROOT, outJson)}`);
-console.log(`[snapshot] 场景=${ctx.app.currentName} 分数=${debug.state.score} 视口scale=${ctx.g.viewport.scale}`);
+console.log(`[snapshot] ${sceneName} · 录制 ${ops.length} 条绘制指令 -> ${path.relative(ROOT, outJson)}`);
